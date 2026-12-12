@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mezcladora — el volumen de cada app de tu PC, desde el celu</title>
+  <meta name="description" content="App gratis para controlar desde el celular el volumen de cada programa de la PC: Discord, Chrome, Spotify, juegos. Por el Wi-Fi de tu casa, sin internet ni cuentas.">
+  <meta name="theme-color" content="#000000">
+  <meta property="og:title" content="Mezcladora">
+  <meta property="og:description" content="El volumen de cada app de tu PC, desde el celu. Por el Wi-Fi de tu casa.">
+  <meta property="og:image" content="img/icono.png">
+  <link rel="icon" href="img/icono.png">
+  <style>
+    :root {
+      --fondo: #000;
+      --panel: #0f0f0f;
+      --borde: #232323;
+      --texto: #ededed;
+      --gris: #9a9a9a;
+      --verde: #6ee7a8;
+      --celeste: #4cb8ff;
+      --violeta: #b084f5;
+      --rosa: #f472b6;
+      --ambar: #f5b942;
+      --rojo: #ff8c97;
+      --radio: 20px;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--fondo);
+      color: var(--texto);
+      font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; }
+    img { display: block; max-width: 100%; }
+    .ancho { width: min(1080px, 100% - 40px); margin: 0 auto; }
+
+    /* Encabezado */
+    header { padding: 22px 0; }
+    header .ancho { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .marca { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 17px; text-decoration: none; }
+    .marca img { width: 34px; height: 34px; border-radius: 9px; }
+    header nav a { color: var(--gris); text-decoration: none; font-size: 15px; margin-left: 20px; }
+    header nav a:hover { color: var(--texto); }
+
+    /* Portada */
+    .portada { padding: 36px 0 20px; display: grid; grid-template-columns: 1.1fr 1fr; gap: 40px; align-items: center; }
+    .etiqueta {
+      display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+      border: 1px solid var(--borde); background: var(--panel); color: var(--gris); font-size: 13px;
+    }
+    .etiqueta i { width: 8px; height: 8px; border-radius: 50%; background: var(--verde); }
+    h1 { font-size: clamp(36px, 6vw, 58px); line-height: 1.04; letter-spacing: -0.03em; margin: 18px 0 16px; font-weight: 750; }
+    h1 span { color: var(--gris); }
+    .bajada { color: #c4c4c4; font-size: 18px; max-width: 34em; margin: 0 0 28px; }
+    .acciones { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .boton {
+      display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+      padding: 15px 22px; border-radius: 999px; font-weight: 650; font-size: 16px; text-decoration: none;
+      border: 1px solid var(--borde); background: #161616; color: var(--texto); cursor: pointer;
+      transition: transform .12s ease, background .12s ease;
+    }
+    .boton:hover { background: #222; }
+    .boton:active { transform: scale(.98); }
+    .boton.principal { background: #f2f2f2; color: #0a0a0a; border-color: #f2f2f2; }
+    .boton.principal:hover { background: #fff; }
+    .boton svg { width: 20px; height: 20px; flex: none; }
+    .version { color: var(--gris); font-size: 13px; margin-top: 12px; min-height: 1.5em; }
+
+    /* El celular dibujado: la pantalla principal de la app */
+    .escena { display: flex; justify-content: center; }
+    .tel {
+      width: 300px; border-radius: 34px; border: 7px solid #1a1a1a; background: #000; padding: 18px 12px 16px;
+      box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 0 1px #2a2a2a;
+    }
+    .tel .pc { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 12px; }
+    .tel .pc b { font-size: 17px; }
+    .tel .pc small { display: flex; align-items: center; gap: 6px; color: var(--gris); font-size: 11px; }
+    .tel .pc small i { width: 7px; height: 7px; border-radius: 50%; background: var(--verde); }
+    .fila { background: #111; border: 1px solid #222; border-radius: 14px; padding: 11px; margin-bottom: 8px; }
+    .fila .arriba { display: flex; align-items: center; gap: 9px; }
+    .fila .ico {
+      width: 30px; height: 30px; border-radius: 9px; flex: none; display: grid; place-items: center;
+      font-weight: 700; font-size: 13px; color: #fff;
+    }
+    .fila .nombre { flex: 1; min-width: 0; }
+    .fila .nombre span { display: block; font-size: 12.5px; font-weight: 550; }
+    .medidor { height: 3px; border-radius: 3px; background: #1c1c1c; margin-top: 6px; overflow: hidden; }
+    .medidor i { display: block; height: 100%; width: 0; background: var(--verde); transform-origin: left; }
+    .fila .pct { color: var(--gris); font-size: 11px; }
+    .fila .mute { width: 18px; height: 18px; color: #ddd; }
+    .fila.callada .nombre span { color: var(--gris); }
+    .fila.callada .mute { color: var(--rojo); }
+    .riel { position: relative; height: 4px; border-radius: 4px; background: #2e2e2e; margin: 12px 4px 4px; }
+    .riel b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: #f2f2f2; }
+    .riel b::after {
+      content: ""; position: absolute; right: -7px; top: -5px; width: 14px; height: 14px; border-radius: 50%; background: #f2f2f2;
+    }
+    .fila.callada .riel b { background: var(--gris); }
+    @keyframes nivel1 { 0%,100% { width: 30% } 20% { width: 78% } 45% { width: 52% } 70% { width: 88% } }
+    @keyframes nivel2 { 0%,100% { width: 62% } 30% { width: 40% } 55% { width: 70% } 80% { width: 48% } }
+    @keyframes nivel3 { 0%,100% { width: 45% } 25% { width: 72% } 50% { width: 35% } 75% { width: 60% } }
+    .n1 { animation: nivel1 1.6s ease-in-out infinite; }
+    .n2 { animation: nivel2 2.1s ease-in-out infinite; }
+    .n3 { animation: nivel3 1.3s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) {
+      .n1, .n2, .n3 { animation: none; width: 55%; }
+    }
+
+    /* Secciones */
+    section { padding: 70px 0 10px; }
+    h2 { font-size: clamp(28px, 4vw, 40px); letter-spacing: -0.02em; line-height: 1.1; margin: 0 0 10px; font-weight: 720; }
+    .sub { color: var(--gris); margin: 0 0 32px; max-width: 42em; }
+
+    .funciones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .funcion { background: var(--panel); border: 1px solid var(--borde); border-radius: var(--radio); padding: 22px; }
+    .funcion b { display: flex; align-items: center; gap: 10px; font-size: 17px; margin-bottom: 6px; }
+    .funcion b i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+    .funcion p { margin: 0; color: #b5b5b5; font-size: 15px; }
+
+    /* Descargas */
+    .descargas { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .app {
+      position: relative; display: flex; flex-direction: column; gap: 14px;
+      background: var(--panel); border: 1px solid var(--borde); border-radius: var(--radio); padding: 24px;
+    }
+    .app.sugerida { border-color: #4a4a4a; background: #141414; }
+    .app .chip {
+      align-self: flex-start; display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--gris);
+      border: 1px solid var(--borde); border-radius: 999px; padding: 4px 10px;
+    }
+    .app .chip i { width: 7px; height: 7px; border-radius: 50%; }
+    .app h3 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
+    .app p { margin: 0; color: #b5b5b5; font-size: 15px; flex: 1; }
+    .app .boton { width: 100%; }
+    .app .meta { color: var(--gris); font-size: 13px; text-align: center; min-height: 1.5em; }
+    .para-vos {
+      position: absolute; top: -11px; right: 18px; background: var(--verde); color: #04140b;
+      font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; display: none;
+    }
+    .app.sugerida .para-vos { display: block; }
+
+    .pasos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .pasos > div { background: var(--panel); border: 1px solid var(--borde); border-radius: var(--radio); padding: 24px; }
+    .pasos h3 { margin: 0 0 12px; font-size: 18px; display: flex; align-items: center; gap: 10px; }
+    .pasos h3 span {
+      width: 26px; height: 26px; border-radius: 50%; background: #f2f2f2; color: #0a0a0a;
+      display: grid; place-items: center; font-size: 14px; flex: none;
+    }
+    .pasos ol { margin: 0; padding-left: 20px; color: #c4c4c4; }
+    .pasos li { margin-bottom: 8px; }
+    .pasos li::marker { color: var(--gris); }
+
+    .lista { margin: 0; padding: 0; list-style: none; max-width: 760px; }
+    .lista li { padding: 14px 0; border-bottom: 1px solid var(--borde); color: #c4c4c4; }
+    .lista li b { color: var(--texto); }
+
+    footer { margin-top: 70px; padding: 30px 0 50px; border-top: 1px solid var(--borde); color: var(--gris); font-size: 14px; }
+    footer .ancho { display: flex; flex-wrap: wrap; gap: 10px 24px; justify-content: space-between; }
+
+    @media (max-width: 900px) {
+      .portada { grid-template-columns: 1fr; gap: 30px; padding-top: 10px; }
+      .funciones, .descargas, .pasos { grid-template-columns: 1fr; }
+      header nav a:not(:last-child) { display: none; }
+    }
+    @media (max-width: 420px) {
+      .tel { width: 100%; max-width: 300px; }
+      .boton { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="ancho">
+      <a class="marca" href="#"><img src="img/icono.png" alt="">Mezcladora</a>
+      <nav>
+        <a href="#funciones">Qué hace</a>
+        <a href="#empezar">Cómo empezar</a>
+        <a href="#descargas">Descargar</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="ancho portada">
+      <div>
+        <span class="etiqueta"><i></i>Gratis · en prueba</span>
+        <h1>El volumen de cada app de tu PC. <span>Desde el celu.</span></h1>
+        <p class="bajada">
+          Bajale a Discord sin salir del juego, silenciá esa pestaña que no para de sonar o subí la música
+          desde el sillón. La Mezcladora te muestra en el celular cada programa que suena en la PC, con su
+          propio volumen.
+        </p>
+        <div class="acciones">
+          <a class="boton principal" href="#descargas">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+            Descargar
+          </a>
+          <a class="boton" href="#empezar">Cómo empezar</a>
+        </div>
+        <div class="version" data-version="android"></div>
+      </div>
+
+      <div class="escena" aria-hidden="true">
+        <div class="tel">
+          <div class="pc"><b>ESCRITORIO</b><small><i></i>Conectada</small></div>
+          <div class="fila">
+            <div class="arriba">
+              <div class="ico" style="background:#2e2e2e">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M16 9a5 5 0 0 1 0 6"/></svg>
+              </div>
+              <div class="nombre"><span>Volumen general</span><div class="medidor"><i class="n1"></i></div></div>
+              <span class="pct">70%</span>
+            </div>
+            <div class="riel"><b style="width:70%"></b></div>
+          </div>
+          <div class="fila">
+            <div class="arriba">
+              <div class="ico" style="background:#5865f2">D</div>
+              <div class="nombre"><span>Discord</span><div class="medidor"><i class="n2"></i></div></div>
+              <span class="pct">45%</span>
+            </div>
+            <div class="riel"><b style="width:45%"></b></div>
+          </div>
+          <div class="fila">
+            <div class="arriba">
+              <div class="ico" style="background:#1db954">S</div>
+              <div class="nombre"><span>Spotify</span><div class="medidor"><i class="n3"></i></div></div>
+              <span class="pct">80%</span>
+            </div>
+            <div class="riel"><b style="width:80%"></b></div>
+          </div>
+          <div class="fila callada">
+            <div class="arriba">
+              <div class="ico" style="background:#3a3a3a">G</div>
+              <div class="nombre"><span>Google Chrome</span><div class="medidor"><i></i></div></div>
+              <svg class="mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></svg>
+            </div>
+            <div class="riel"><b style="width:60%"></b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <section id="funciones">
+      <div class="ancho">
+        <h2>Como el mezclador de Windows, pero en tu mano</h2>
+        <p class="sub">Sin cambiar de ventana, sin sacar el juego de pantalla completa.</p>
+        <div class="funciones">
+          <div class="funcion">
+            <b><i style="background:var(--celeste)"></i>Cada app por separado</b>
+            <p>Discord, Chrome, Spotify, el juego… Cada una con su volumen y su botón de silencio.</p>
+          </div>
+          <div class="funcion">
+            <b><i style="background:var(--verde)"></i>Ves quién está sonando</b>
+            <p>Una barrita se mueve al lado de cada app mientras suena, así sabés enseguida cuál es.</p>
+          </div>
+          <div class="funcion">
+            <b><i style="background:var(--violeta)"></i>Los botones del celu</b>
+            <p>Con la app abierta, los botones de volumen del teléfono suben y bajan el de la PC.</p>
+          </div>
+          <div class="funcion">
+            <b><i style="background:var(--ambar)"></i>Se conecta sola</b>
+            <p>El celu encuentra la PC en el Wi-Fi. La primera vez ponés un código de 4 números y listo.</p>
+          </div>
+          <div class="funcion">
+            <b><i style="background:var(--rosa)"></i>Sin internet ni cuentas</b>
+            <p>Todo pasa por el Wi-Fi de tu casa. No te pide mail, ni contraseña, ni registrarte.</p>
+          </div>
+          <div class="funcion">
+            <b><i style="background:#ededed"></i>No molesta en la PC</b>
+            <p>Queda como un ícono al lado del reloj y arranca solo con Windows.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="descargas">
+      <div class="ancho">
+        <h2>Descargar</h2>
+        <p class="sub">Se usan las dos: el programa en la PC y la app en el celu. Siempre se baja la versión más nueva.</p>
+        <div class="descargas">
+          <div class="app" data-plataforma="android">
+            <span class="para-vos">Para tu celular</span>
+            <span class="chip"><i style="background:var(--verde)"></i>Android 8 o más nuevo</span>
+            <h3>App para el celu</h3>
+            <p>La mezcladora: ves cada app de la PC y le cambiás el volumen.</p>
+            <a class="boton principal" data-app="android" href="descargas/mezcladora.apk">Descargar APK</a>
+            <div class="meta" data-version="android"></div>
+          </div>
+          <div class="app" data-plataforma="windows">
+            <span class="para-vos">Para tu compu</span>
+            <span class="chip"><i style="background:var(--celeste)"></i>Windows 10 u 11</span>
+            <h3>Programa para la PC</h3>
+            <p>Hace de puente: le pasa al celu el sonido de cada programa y aplica los cambios.</p>
+            <a class="boton principal" data-app="pc" href="descargas/mezcladora-pc.zip">Descargar para Windows</a>
+            <div class="meta" data-version="pc"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="empezar">
+      <div class="ancho">
+        <h2>Cómo empezar</h2>
+        <p class="sub">Todavía no está en Google Play, así que se instala desde acá. Son unos minutos.</p>
+        <div class="pasos">
+          <div>
+            <h3><span>1</span>En la PC</h3>
+            <ol>
+              <li>Bajá el programa, abrí el .zip y pasá <b>mezcladora.exe</b> adonde quieras.</li>
+              <li>Abrilo. Si Windows muestra «Windows protegió su PC», tocá <b>Más información</b> y <b>Ejecutar de todas formas</b>.</li>
+              <li>Cuando el Firewall pregunte, dejá marcadas las <b>redes privadas</b> y tocá <b>Permitir</b>.</li>
+            </ol>
+          </div>
+          <div>
+            <h3><span>2</span>En el celu</h3>
+            <ol>
+              <li>Abrí esta página desde el celular y tocá <b>Descargar APK</b>.</li>
+              <li>Abrí el archivo. Si te dice que el navegador no puede instalar apps, activá <b>Permitir de esta fuente</b>.</li>
+              <li>Tocá <b>Instalar</b>. Si aparece Google Play Protect, elegí <b>Instalar de todas formas</b>.</li>
+            </ol>
+          </div>
+          <div>
+            <h3><span>3</span>Conectar</h3>
+            <ol>
+              <li>Con el celu en el mismo Wi-Fi que la PC, abrí la app y tocá tu PC en la lista.</li>
+              <li>En la PC aparece un código de 4 números: escribilo en el celu.</li>
+              <li>Listo. Las próximas veces entra directo.</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="ancho">
+        <h2>Si algo no anda</h2>
+        <ul class="lista">
+          <li><b>El celu no encuentra la PC.</b> Fijate que estén en el mismo Wi-Fi y que la Mezcladora esté abierta (el ícono al lado del reloj). También podés escribir la IP: aparece al tocar ese ícono.</li>
+          <li><b>Con la IP tampoco conecta.</b> Seguramente el Firewall bloqueó el programa. En Windows buscá «Permitir una aplicación a través de Firewall de Windows», buscá <b>mezcladora</b> y marcá <b>Privada</b>.</li>
+          <li><b>Una app no aparece.</b> Aparece recién cuando usa el sonido por primera vez desde que se abrió.</li>
+          <li><b>Próximamente:</b> el volumen de cada persona en Discord y de cada pestaña de Chrome.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="ancho">
+      <span>La Mezcladora está en prueba: si la usás, contanos qué te gustó y qué le falta.</span>
+      <span>Hecha por Neflim</span>
+    </div>
+  </footer>
+
+  <script>
+    // versiones.json lo arma la publicación automática, con la versión más
+    // nueva de cada app. Si no carga, los botones igual bajan el archivo.
+    (function () {
+      function tamano(bytes) {
+        return (bytes / 1048576).toLocaleString("es-AR", { maximumFractionDigits: 1 }) + " MB";
+      }
+
+      var ua = navigator.userAgent;
+      var plataforma = /Android/i.test(ua) ? "android" : /Windows/i.test(ua) ? "windows" : null;
+      if (plataforma) {
+        var tarjeta = document.querySelector('.app[data-plataforma="' + plataforma + '"]');
+        if (tarjeta) tarjeta.classList.add("sugerida");
+      }
+
+      fetch("versiones.json", { cache: "no-store" })
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (versiones) {
+          Object.keys(versiones).forEach(function (clave) {
+            var v = versiones[clave];
+            document.querySelectorAll('[data-app="' + clave + '"]').forEach(function (a) { a.href = v.archivo; });
+            document.querySelectorAll('[data-version="' + clave + '"]').forEach(function (el) {
+              el.textContent = "Versión " + v.version + " · " + tamano(v.tamano);
+            });
+          });
+        })
+        .catch(function () {});
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,62 @@
+name: Página de descarga
+
+# Publica la página en Cloudflare Pages, con la versión más nueva de cada parte
+# adentro. Se actualiza sola cada vez que termina bien una compilación y cuando
+# cambia la página.
+#
+# Necesita dos secretos del repositorio: CLOUDFLARE_API_TOKEN (un token con
+# permiso «Cloudflare Pages: Edit») y CLOUDFLARE_ACCOUNT_ID. Sin ellos no
+# publica nada y lo avisa.
+on:
+  push:
+    branches: [main]
+    paths: ["pagina/**", ".github/workflows/pagina.yml", ".github/scripts/preparar_pagina.py"]
+  workflow_run:
+    workflows: ["Compilar y publicar"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pagina
+  cancel-in-progress: true
+
+env:
+  PROYECTO: mezcladora
+
+jobs:
+  publicar:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: ¿Está el token de Cloudflare?
+        id: token
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::warning::Faltan los secretos CLOUDFLARE_API_TOKEN y CLOUDFLARE_ACCOUNT_ID: no se publica la página."
+            echo "hay=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "hay=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.token.outputs.hay == 'true'
+        with:
+          ref: main
+
+      - name: Armar la página con las apps
+        if: steps.token.outputs.hay == 'true'
+        run: python3 .github/scripts/preparar_pagina.py
+
+      - name: Publicar en Cloudflare Pages
+        if: steps.token.outputs.hay == 'true'
+        run: |
+          # La primera vez crea el proyecto; después ya existe y sigue de largo.
+          npx --yes wrangler@4 pages project create "$PROYECTO" --production-branch=main || true
+          npx --yes wrangler@4 pages deploy dist --project-name="$PROYECTO" --branch=main --commit-dirty=true

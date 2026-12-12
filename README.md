@@ -84,6 +84,22 @@ Actions → New repository secret**:
 
 Si todavía no tenés clave, los pasos para crearla están en el README de Android de Cuentas Claras.
 
+## Página de descarga
+
+En `pagina/` está la página para bajar las dos partes, igual que la de Cuentas Claras. Se publica
+sola en Cloudflare Pages (`.github/workflows/pagina.yml`) cada vez que sale un release nuevo o
+cambia la página, con la versión más nueva adentro.
+
+Necesita dos secretos del repositorio (**Settings → Secrets and variables → Actions**):
+
+| Nombre | Valor |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | un token con permiso **Cloudflare Pages: Edit** (sirve el mismo de Cuentas Claras) |
+| `CLOUDFLARE_ACCOUNT_ID` | el ID de tu cuenta de Cloudflare |
+
+Sin ellos no publica nada y lo avisa en Actions. La primera vez crea el proyecto `mezcladora` en
+Cloudflare Pages.
+
 ## Código
 
 | Carpeta | Qué hay |

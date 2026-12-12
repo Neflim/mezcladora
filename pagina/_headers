@@ -1,0 +1,9 @@
+/descargas/*.apk
+  Content-Type: application/vnd.android.package-archive
+  Content-Disposition: attachment
+
+/descargas/*
+  Content-Disposition: attachment
+
+/versiones.json
+  Cache-Control: no-store
