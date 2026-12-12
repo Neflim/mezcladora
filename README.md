@@ -1,0 +1,121 @@
+<p align="center">
+  <img src="pc/assets/icon.png" alt="Mezcladora" width="120" height="120" />
+</p>
+
+<h1 align="center">Mezcladora</h1>
+
+<p align="center">
+  Controlá desde el celu el volumen de cada app de la PC.
+  Funciona por el Wi-Fi de tu casa: no usa internet ni cuentas.
+</p>
+
+## Qué hace
+
+- Ves en el celu todas las apps de la PC que usan el sonido, con una barrita que se mueve
+  cuando suenan.
+- Cada una tiene su volumen y su botón de silencio, igual que el mezclador de Windows.
+- Arriba está el volumen general. Con la app abierta, **los botones de volumen del celu**
+  manejan el de la PC.
+
+Hay dos partes: un programa para la PC (Windows) y una app para el celu (Android).
+
+## Instalar
+
+Todo está en **Releases**, en el release más nuevo.
+
+**En la PC**
+
+1. Bajá `mezcladora.exe`, guardalo donde quieras y abrilo.
+2. Como el programa no está firmado, Windows puede mostrar «Windows protegió su PC»: tocá
+   **Más información** y después **Ejecutar de todas formas**.
+3. La primera vez, el Firewall de Windows pregunta si el programa puede usar la red. Dejá
+   marcadas las **redes privadas** y tocá **Permitir**. Sin esto el celu no puede conectarse.
+
+No abre ninguna ventana: queda como un ícono al lado del reloj y arranca solo con Windows.
+
+**En el celu**
+
+1. Desde el teléfono, bajá `mezcladora.apk` y abrilo. Android te va a pedir permiso para
+   instalar apps desde el navegador: aceptalo.
+
+## La primera vez
+
+1. Abrí la app con el celu conectado al mismo Wi-Fi que la PC. La PC aparece sola en la lista.
+   Si no aparece, tocá el ícono de la Mezcladora en la PC: en el menú está la IP para escribirla
+   en el celu.
+2. En la PC aparece un cartel con un código de 4 números. Escribilo en el celu.
+
+Listo: las próximas veces entra directo.
+
+## El ícono de la PC
+
+Tocándolo aparece un menú con:
+
+- la IP de la PC;
+- **Iniciar con Windows** (viene activado);
+- **Olvidar los celus emparejados**, para que tengan que volver a poner el código;
+- **Salir**.
+
+Los ajustes y los celus emparejados están en `%APPDATA%\mezcladora`.
+
+## Si algo no anda
+
+- **El celu no encuentra la PC:** fijate que estén en el mismo Wi-Fi y que la Mezcladora esté
+  abierta (el ícono al lado del reloj). Probá escribiendo la IP.
+- **Con la IP tampoco conecta:** seguramente el Firewall bloqueó el programa. En Windows, buscá
+  «Permitir una aplicación a través de Firewall de Windows», buscá `mezcladora` y marcá
+  **Privada**.
+- **Una app no aparece:** aparece recién cuando usa el sonido por primera vez desde que se abrió.
+
+## Actualizar la app del celu sin desinstalar
+
+Android solo actualiza una app si la versión nueva está firmada con la misma clave que la
+anterior. Sin una clave propia, cada release se firma con una temporal y para actualizar hay que
+desinstalar (y volver a emparejar).
+
+Podés usar la misma clave que Cuentas Claras. En GitHub: **Settings → Secrets and variables →
+Actions → New repository secret**:
+
+| Nombre | Valor |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | el mismo que en Cuentas Claras |
+| `ANDROID_KEYSTORE_PASSWORD` | el mismo que en Cuentas Claras |
+| `ANDROID_KEY_ALIAS` | `cuentasclaras` (si hiciste una clave nueva con otro alias, ese alias) |
+
+Si todavía no tenés clave, los pasos para crearla están en el README de Android de Cuentas Claras.
+
+## Código
+
+| Carpeta | Qué hay |
+|---|---|
+| `pc/` | El programa de la PC, en Rust: lee y cambia el audio de Windows (WASAPI), atiende al celu y pone el ícono en la bandeja |
+| `android/` | La app del celu, en Kotlin con Jetpack Compose |
+| `android/pruebas/emulador.py` | Prueba la app en un emulador contra el programa de la PC |
+
+El celu y la PC hablan por TCP (puerto 47800) con una línea de JSON por mensaje. El formato
+está explicado en `pc/src/protocolo.rs` y copiado en
+`android/app/src/main/java/.../nucleo/Protocolo.kt`: si se cambia uno, hay que cambiar el otro.
+La PC se anuncia en el Wi-Fi por mDNS (`_mezcladora._tcp`).
+
+**Probar sin Windows:** en Linux, `cargo run` dentro de `pc/` arranca el programa con audio de
+mentira (Discord, Chrome y Spotify) y muestra el código de emparejamiento en la consola.
+
+**Compilar:** `cargo build --release` en `pc/` (en Windows), y la carpeta `android` se abre con
+Android Studio o con `./gradlew assembleDebug`.
+
+Cada push a `main` corre las pruebas, prueba la app en un emulador conectada al programa de la PC
+y publica un release con el `.exe` y el `.apk` (`.github/workflows/release.yml`).
+
+**Android 17:** la app apunta a Android 16 (`targetSdk = 36`). Cuando se suba a 37, Android va a
+exigir pedir el permiso de red local (`ACCESS_LOCAL_NETWORK`) para hablar con la PC.
+
+## Lo que viene
+
+1. Discord: el volumen de cada persona del canal de voz.
+2. Chrome: el volumen de cada pestaña que suena.
+
+## Créditos
+
+- Diseño basado en [Cuentas Claras](https://github.com/Neflim/cuentas-claras).
+- Íconos de [Lucide](https://lucide.dev) (licencia ISC).
+- Hecho con ayuda de Claude.

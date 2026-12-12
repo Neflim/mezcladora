@@ -1,0 +1,44 @@
+[package]
+name = "mezcladora"
+version = "0.1.0"
+edition = "2024"
+description = "Controlá desde el celu el volumen de cada app de la PC"
+
+[dependencies]
+anyhow = "1.0"
+dirs = "6.0"
+getrandom = "0.4"
+mdns-sd = "0.22"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
+
+# `chequeo_windows` sirve solo para revisar el código de Windows desde Linux (ver README).
+[target.'cfg(any(windows, chequeo_windows))'.dependencies]
+png = "0.18"
+windows = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_LibraryLoader",
+    "Win32_Security",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+embed-resource = "3"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(chequeo_windows)"] }
+
+[profile.release]
+strip = true
+lto = "thin"
