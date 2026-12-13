@@ -485,7 +485,7 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
             principal.postDelayed({ volumenes.forEach { conexion?.enviar(it) } }, 600)
         }
         escenaAplicada = escena.nombre
-        principal.postDelayed({ if (escenaAplicada == escena.nombre) escenaAplicada = null }, 1800)
+        principal.postDelayed({ if (escenaAplicada == escena.nombre) escenaAplicada = null }, 2500)
     }
 
     private fun guardarEscenas() {
