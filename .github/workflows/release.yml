@@ -29,6 +29,8 @@ jobs:
           workspaces: pc
 
       - run: cargo test --locked
+      # Pruebas que necesitan internet, como la conexión segura con Discord.
+      - run: cargo test --locked -- --ignored
       - run: cargo build --release --locked
 
       - name: Preparar el .exe

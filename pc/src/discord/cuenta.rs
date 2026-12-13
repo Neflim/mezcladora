@@ -94,16 +94,23 @@ pub fn canjear(carpeta: &Path, config: &Config, codigo: &str) -> Result<String, 
     )
 }
 
-fn pedir(carpeta: &Path, config: &Config, campos: &[(&str, &str)]) -> Result<String, String> {
+/// HTTPS con la seguridad del sistema y sus certificados (en Windows, SChannel y el almacén de
+/// Windows). Con la lista propia de certificados de ureq, SChannel rechaza la cadena de Discord.
+fn agente() -> ureq::Agent {
     let tls = ureq::tls::TlsConfig::builder()
         .provider(ureq::tls::TlsProvider::NativeTls)
+        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
         .build();
-    let agente: ureq::Agent = ureq::Agent::config_builder()
+    ureq::Agent::config_builder()
         .tls_config(tls)
         .timeout_global(Some(Duration::from_secs(20)))
         .http_status_as_error(false)
         .build()
-        .into();
+        .into()
+}
+
+fn pedir(carpeta: &Path, config: &Config, campos: &[(&str, &str)]) -> Result<String, String> {
+    let agente = agente();
     let mut formulario: Vec<(&str, &str)> = vec![
         ("client_id", config.client_id.as_str()),
         ("client_secret", config.client_secret.as_str()),
@@ -175,5 +182,25 @@ mod pruebas {
         .unwrap();
         assert!(Config::cargar(&carpeta).is_none());
         fs::remove_dir_all(carpeta).unwrap();
+    }
+
+    /// Se conecta de verdad a Discord con un cliente que no existe: si la conexión segura anda,
+    /// Discord contesta con un error HTTP (y no hay error de certificados).
+    #[test]
+    #[ignore = "necesita internet: lo corre GitHub Actions en Windows"]
+    fn llega_a_discord_por_https() {
+        let carpeta = std::env::temp_dir().join(format!("mezcladora-https-{}", ahora()));
+        let config = Config {
+            client_id: "0".into(),
+            client_secret: "x".into(),
+            redirect_uri: redireccion_por_defecto(),
+            api: api_por_defecto(),
+        };
+        let error = pedir(&carpeta, &config, &[("grant_type", "client_credentials")]).unwrap_err();
+        assert!(
+            error.starts_with("Discord respondió"),
+            "la conexión segura falló: {error}"
+        );
+        assert!(!archivo(&carpeta).exists());
     }
 }
