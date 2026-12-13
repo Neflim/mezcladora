@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
 
-use crate::protocolo::{App, Control, Estado, Niveles, redondear};
+use crate::protocolo::{App, Control, Estado, Niveles, SalidaAudio, redondear};
 
 #[cfg(not(any(windows, chequeo_windows)))]
 pub mod prueba;
@@ -38,16 +38,40 @@ pub enum Cambio {
 
 /// Lo que pide el celu (o el servidor) al hilo de audio.
 pub enum Comando {
-    Cambiar { id: String, cambio: Cambio },
+    Cambiar {
+        id: String,
+        cambio: Cambio,
+    },
+    /// Usar esta salida (parlantes, auriculares) como la predeterminada.
+    ElegirSalida {
+        id: String,
+    },
+}
+
+/// Todo lo que se lee del audio una vez por segundo.
+#[derive(Debug, Clone, Default)]
+pub struct Lectura {
+    pub general: Option<Control>,
+    pub microfono: Option<Control>,
+    pub salidas: Vec<SalidaAudio>,
+    pub sesiones: Vec<Sesion>,
+}
+
+/// Cuánto suena cada cosa, tal como lo da el sistema.
+pub struct NivelesCrudos {
+    pub general: f32,
+    pub microfono: f32,
+    pub sesiones: Vec<(String, f32)>,
 }
 
 pub trait Backend {
-    /// Vuelve a leer el dispositivo y las sesiones. Se llama una vez por segundo.
-    fn leer(&mut self) -> (Option<Control>, Vec<Sesion>);
-    /// Cuánto suena el general y cada sesión leída en el último [`Backend::leer`].
-    fn niveles(&mut self) -> (f32, Vec<(String, f32)>);
-    /// `id` es una clave de app o [`crate::protocolo::ID_GENERAL`].
+    /// Vuelve a leer los dispositivos y las sesiones. Se llama una vez por segundo.
+    fn leer(&mut self) -> Lectura;
+    /// Cuánto suenan el general, el micrófono y cada sesión leída en el último [`Backend::leer`].
+    fn niveles(&mut self) -> NivelesCrudos;
+    /// `id` es una clave de app, [`crate::protocolo::ID_GENERAL`] o [`crate::protocolo::ID_MICROFONO`].
     fn cambiar(&mut self, id: &str, cambio: &Cambio);
+    fn elegir_salida(&mut self, id: &str);
     /// El ícono de la app como PNG, si se puede sacar.
     fn icono(&mut self, clave: &str) -> Option<Vec<u8>>;
 }
@@ -102,10 +126,12 @@ pub fn correr(mut backend: Box<dyn Backend>, comandos: Receiver<Comando>, salida
     loop {
         let ahora = Instant::now();
         if ahora >= proxima_lectura {
-            let (general, sesiones) = backend.leer();
+            let lectura = backend.leer();
             let estado = Estado {
-                general,
-                apps: agrupar(&sesiones),
+                general: lectura.general,
+                microfono: lectura.microfono,
+                salidas: lectura.salidas,
+                apps: agrupar(&lectura.sesiones),
             };
             buscar_iconos(backend.as_mut(), &estado, &salidas, &mut sin_icono);
             if **salidas.estado.borrow() != estado {
@@ -115,9 +141,9 @@ pub fn correr(mut backend: Box<dyn Backend>, comandos: Receiver<Comando>, salida
         }
         if ahora >= proximo_nivel {
             if salidas.clientes.load(Ordering::Relaxed) > 0 {
-                let (general, sesiones) = backend.niveles();
+                let crudos = backend.niveles();
                 let mut apps = BTreeMap::new();
-                for (clave, nivel) in sesiones {
+                for (clave, nivel) in crudos.sesiones {
                     let actual = apps.entry(clave).or_insert(0.0f32);
                     *actual = actual.max(nivel);
                 }
@@ -125,7 +151,8 @@ pub fn correr(mut backend: Box<dyn Backend>, comandos: Receiver<Comando>, salida
                     *nivel = redondear(*nivel);
                 }
                 salidas.niveles.send_replace(Arc::new(Niveles {
-                    general: redondear(general),
+                    general: redondear(crudos.general),
+                    microfono: redondear(crudos.microfono),
                     apps,
                 }));
             }
@@ -136,17 +163,24 @@ pub fn correr(mut backend: Box<dyn Backend>, comandos: Receiver<Comando>, salida
             .min(proximo_nivel)
             .saturating_duration_since(Instant::now());
         match comandos.recv_timeout(espera) {
-            Ok(Comando::Cambiar { id, cambio }) => {
-                backend.cambiar(&id, &cambio);
+            Ok(comando) => {
+                aplicar(backend.as_mut(), comando);
                 // Llegan muchos seguidos mientras se arrastra un deslizador: se aplican todos.
-                while let Ok(Comando::Cambiar { id, cambio }) = comandos.try_recv() {
-                    backend.cambiar(&id, &cambio);
+                while let Ok(comando) = comandos.try_recv() {
+                    aplicar(backend.as_mut(), comando);
                 }
                 proxima_lectura = proxima_lectura.min(Instant::now() + LUEGO_DE_CAMBIO);
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
+    }
+}
+
+fn aplicar(backend: &mut dyn Backend, comando: Comando) {
+    match comando {
+        Comando::Cambiar { id, cambio } => backend.cambiar(&id, &cambio),
+        Comando::ElegirSalida { id } => backend.elegir_salida(&id),
     }
 }
 

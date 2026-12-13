@@ -62,6 +62,34 @@ def buscar(id_=None, descripcion=None, segundos=20):
     return None
 
 
+def buscar_texto(texto, segundos=20):
+    """Espera a que aparezca un elemento que muestre exactamente ese texto."""
+    limite = time.time() + segundos
+    while time.time() < limite:
+        for n in nodos():
+            if n.get("text") == texto:
+                return n
+        time.sleep(0.5)
+    return None
+
+
+def bajando(id_):
+    """Busca algo de la lista que puede estar más abajo: si no está, desliza hacia arriba."""
+    for _ in range(4):
+        nodo = buscar(id_, segundos=3)
+        if nodo is not None:
+            return nodo
+        shell("input swipe 540 1700 540 900 300")
+        time.sleep(1)
+    return None
+
+
+def subir_del_todo():
+    for _ in range(3):
+        shell("input swipe 540 700 540 2000 200")
+    time.sleep(1)
+
+
 def exigir(nodo, que):
     if nodo is None:
         captura("falla")
@@ -123,7 +151,54 @@ captura("6-discord-silencio")
 shell("input keyevent 4")  # Atrás: vuelve a la mezcladora
 exigir(buscar("app-discord.exe"), "la mezcladora después de Discord")
 
-print("6. Cerrar y volver a abrir: entra sin pedir código")
+print("6. Música: lo que suena y pasar a la siguiente")
+exigir(buscar("medios"), "la tarjeta de lo que suena")
+exigir(buscar_texto("Canción de prueba 1"), "la canción de prueba")
+tocar(exigir(buscar("medios-siguiente"), "el botón Siguiente"))
+exigir(buscar_texto("Canción de prueba 2"), "la canción siguiente")
+tocar(exigir(buscar(descripcion="Pausar"), "el botón Pausar"))
+exigir(buscar(descripcion="Reproducir"), "la música en pausa")
+captura("8-musica")
+
+print("7. Micrófono: apagarlo desde el celu")
+tocar(exigir(bajando("silencio-microfono"), "el botón del micrófono"))
+exigir(buscar(descripcion="Activar el sonido de Micrófono"), "el micrófono apagado")
+
+print("8. Escenas: guardar «Juego» y aplicarla")
+tocar(exigir(bajando("nueva-escena"), "el botón para guardar una escena"))
+tocar(exigir(buscar("nombre-escena"), "el campo del nombre de la escena"))
+shell("input text Juego")
+shell("input keyevent 66")  # Enter: guarda
+boton = buscar("guardar-escena", segundos=2)
+if boton is not None:
+    tocar(boton)
+tocar(exigir(buscar("escena-0"), "la escena guardada"))
+exigir(buscar_texto("✓ Juego"), "la escena aplicada")
+captura("9-escena")
+
+print("9. Rendimiento: FPS, placa de video, CPU y RAM")
+tocar(exigir(bajando("rendimiento"), "la tarjeta de rendimiento"))
+exigir(buscar("fps"), "los FPS")
+exigir(buscar_texto("Juego de prueba"), "el juego que mide los FPS")
+exigir(buscar("gpu"), "la placa de video")
+captura("10-rendimiento")
+shell("input keyevent 4")  # Atrás
+exigir(buscar("rendimiento"), "la mezcladora después de rendimiento")
+
+print("10. Ordenar: ocultar Spotify")
+subir_del_todo()
+tocar(exigir(buscar("editar"), "el botón para ordenar"))
+tocar(exigir(bajando("ocultar-spotify.exe"), "el botón para ocultar Spotify"))
+subir_del_todo()
+tocar(exigir(buscar("editar"), "el botón para terminar de ordenar"))
+exigir(bajando("app-chrome.exe"), "Chrome en la lista")
+exigir(bajando("ocultas"), "el botón de las apps ocultas")
+exigir(buscar_texto("Ocultas (1)"), "Spotify entre las ocultas")
+if buscar("app-spotify.exe", segundos=1) is not None:
+    raise SystemExit("Spotify sigue en la lista")
+captura("11-ocultas")
+
+print("11. Cerrar y volver a abrir: entra sin pedir código")
 shell("input keyevent 3")  # Inicio
 time.sleep(2)
 shell(f"am start -W -n {ACTIVIDAD}")

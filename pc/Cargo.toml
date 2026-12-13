@@ -1,6 +1,6 @@
 [package]
 name = "mezcladora"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 description = "Controlá desde el celu el volumen de cada app de la PC"
 
@@ -18,22 +18,34 @@ ureq = { version = "3", default-features = false, features = ["native-tls"] }
 # `chequeo_windows` sirve solo para revisar el código de Windows desde Linux (ver README).
 [target.'cfg(any(windows, chequeo_windows))'.dependencies]
 png = "0.18"
+# Para declarar la interfaz de Windows que cambia la salida de audio predeterminada.
+windows-core = "0.101"
 windows = { version = "0.101", features = [
+    "Foundation",
+    "Media_Control",
+    "Storage_Streams",
+    "Win32_Devices_FunctionDiscovery",
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
+    "Win32_System_Diagnostics_Etw",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_IO",
     "Win32_System_LibraryLoader",
+    "Win32_System_Performance",
     "Win32_System_Pipes",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Time",
     "Win32_Security",
     "Win32_System_Registry",
-    "Win32_System_Threading",
     "Win32_System_Variant",
+    "Win32_System_WinRT",
     "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
 ] }
 

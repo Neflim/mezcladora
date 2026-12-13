@@ -109,4 +109,146 @@ class ProtocoloTest {
         assertEquals(1f, nivelVisible(3f), 0.0001f)
         assertEquals(0f, nivelVisible(-1f), 0.0001f)
     }
+
+    @Test
+    fun leeMicrofonoYSalidas() {
+        val linea = """{"tipo":"estado","pc":"vm","general":{"volumen":0.6,"silencio":false},""" +
+            """"microfono":{"volumen":0.8,"silencio":false},"salidas":[""" +
+            """{"id":"parlantes","nombre":"Parlantes (Realtek)","activa":true},""" +
+            """{"id":"auriculares","nombre":"Auriculares (USB)","activa":false}],""" +
+            """"apps":[{"id":"discord.exe","nombre":"Discord","volumen":1.0,"silencio":false}]}"""
+        val e = (leerMensaje(linea) as DeLaPc.EstadoNuevo).estado
+        assertEquals(Control(0.8f, false), e.microfono)
+        assertEquals(SalidaAudio("auriculares", "Auriculares (USB)", false), e.salidas[1])
+        assertTrue(e.salidas[0].activa)
+
+        val niveles = leerMensaje("""{"tipo":"niveles","general":0.453,"microfono":0.8,"apps":{}}""")
+        assertEquals(0.8f, (niveles as DeLaPc.Niveles).microfono, 0.0001f)
+    }
+
+    @Test
+    fun leeLosMedios() {
+        val linea = """{"tipo":"medios","info":{"titulo":"Canción","artista":"La Banda","app":"Spotify",""" +
+            """"reproduciendo":true,"tapa":"iVBO"}}"""
+        assertEquals(
+            DeLaPc.Medios(InfoMedios("Canción", "La Banda", "Spotify", true, "iVBO")),
+            leerMensaje(linea),
+        )
+        assertEquals(DeLaPc.Medios(null), leerMensaje("""{"tipo":"medios","info":null}"""))
+        val sinTapa = leerMensaje(
+            """{"tipo":"medios","info":{"titulo":"a","artista":"","app":"Chrome","reproduciendo":false,"tapa":null}}""",
+        ) as DeLaPc.Medios
+        assertNull(sinTapa.info!!.tapa)
+    }
+
+    @Test
+    fun leeElRendimiento() {
+        val linea = """{"tipo":"rendimiento","cpu":57.0,"ram_usada":9800,"ram_total":16000,"gpu":""" +
+            """{"nombre":"NVIDIA GeForce RTX 5060","uso":94,"temperatura":65,"vram_usada":5200,""" +
+            """"vram_total":8192,"potencia":120,"ventilador":45},"fps":{"app":"Juego","valor":133.0},""" +
+            """"fps_estado":"midiendo"}"""
+        val r = (leerMensaje(linea) as DeLaPc.RendimientoNuevo).rendimiento
+        assertEquals(57, r.cpu)
+        assertEquals(16000L, r.ramTotal)
+        assertEquals(Gpu("NVIDIA GeForce RTX 5060", 94, 65, 5200, 8192, 120, 45), r.gpu)
+        assertEquals(Fps("Juego", 133), r.fps)
+        assertEquals("midiendo", r.fpsEstado)
+
+        val sinGpu = """{"tipo":"rendimiento","cpu":3.4,"ram_usada":1,"ram_total":2,"gpu":null,"fps":null,""" +
+            """"fps_estado":"sin_permiso"}"""
+        val s = (leerMensaje(sinGpu) as DeLaPc.RendimientoNuevo).rendimiento
+        assertNull(s.gpu)
+        assertNull(s.fps)
+        assertEquals("sin_permiso", s.fpsEstado)
+
+        val gpuSinVentilador = """{"tipo":"rendimiento","cpu":1,"ram_usada":1,"ram_total":2,"gpu":{"nombre":"x",""" +
+            """"uso":1,"temperatura":40,"vram_usada":1,"vram_total":2,"potencia":null,"ventilador":null},""" +
+            """"fps":null,"fps_estado":"midiendo"}"""
+        val g = (leerMensaje(gpuSinVentilador) as DeLaPc.RendimientoNuevo).rendimiento.gpu!!
+        assertNull(g.potencia)
+        assertNull(g.ventilador)
+    }
+
+    @Test
+    fun armaSalidaYMedios() {
+        val salida = JSONObject(Mensajes.salida("auriculares"))
+        assertEquals("salida", salida.getString("tipo"))
+        assertEquals("auriculares", salida.getString("id"))
+        val medios = JSONObject(Mensajes.medios("play_pausa"))
+        assertEquals("medios", medios.getString("tipo"))
+        assertEquals("play_pausa", medios.getString("accion"))
+    }
+
+    private val estadoDePrueba = Estado(
+        pc = "PC",
+        general = Control(0.6f, false),
+        apps = listOf(App("discord.exe", "Discord", 1f, false), App("spotify.exe", "Spotify", 0.4f, true)),
+        microfono = Control(0.8f, false),
+        salidas = listOf(SalidaAudio("parlantes", "Parlantes", true), SalidaAudio("auriculares", "Auriculares", false)),
+    )
+
+    @Test
+    fun escenasSeGuardanYSeLeen() {
+        val escena = Escenas.capturar("Modo juego", estadoDePrueba)
+        assertEquals("parlantes", escena.salida)
+        assertEquals(Ajuste(0.4f, true), escena.ajustes["spotify.exe"])
+        assertEquals(Ajuste(0.8f, false), escena.ajustes[ID_MICROFONO])
+        val otra = Escena("Llamada", mapOf(ID_GENERAL to Ajuste(0.3f, false)))
+        assertEquals(listOf(escena, otra), Escenas.leer(Escenas.escribir(listOf(escena, otra))))
+        assertTrue(Escenas.leer(null).isEmpty())
+        assertTrue(Escenas.leer("roto").isEmpty())
+    }
+
+    @Test
+    fun aplicarUnaEscenaSoloTocaLoQueExiste() {
+        val escena = Escena(
+            "Modo juego",
+            mapOf("discord.exe" to Ajuste(1f, false), "juego.exe" to Ajuste(0.5f, false)),
+            salida = "auriculares",
+        )
+        val (salida, volumenes) = Escenas.mensajes(escena, estadoDePrueba)
+        assertEquals("auriculares", JSONObject(salida!!).getString("id"))
+        // juego.exe no está abierto: solo Discord (volumen y silencio).
+        assertEquals(2, volumenes.size)
+        assertTrue(volumenes.all { JSONObject(it).getString("id") == "discord.exe" })
+
+        // Si ya sale por ahí, no se cambia.
+        val yaElegida = escena.copy(salida = "parlantes")
+        assertNull(Escenas.mensajes(yaElegida, estadoDePrueba).first)
+    }
+
+    @Test
+    fun ordenaFavoritasYSeparaOcultas() {
+        val apps = listOf(App("a", "A", 1f, false), App("b", "B", 1f, false), App("c", "C", 1f, false))
+        val (visibles, ocultas) = ordenarApps(apps, favoritas = setOf("c"), ocultas = setOf("b"))
+        assertEquals(listOf("c", "a"), visibles.map { it.id })
+        assertEquals(listOf("b"), ocultas.map { it.id })
+    }
+
+    @Test
+    fun losBotonesDelWidget() {
+        val (mas, texto) = Atajos.resolver(Atajos.MAS, estadoDePrueba)
+        assertEquals(0.7, JSONObject(mas.single()).getDouble("valor"), 0.001)
+        assertEquals("Volumen 70%", texto)
+
+        val silenciada = estadoDePrueba.copy(general = Control(0.98f, true))
+        val (subir, textoSubir) = Atajos.resolver(Atajos.MAS, silenciada)
+        assertEquals(2, subir.size) // volumen y quitar el silencio
+        assertEquals("Volumen 100%", textoSubir)
+
+        val (menos, _) = Atajos.resolver(Atajos.MENOS, estadoDePrueba.copy(general = Control(0.03f, false)))
+        assertEquals(0.0, JSONObject(menos.single()).getDouble("valor"), 0.001)
+
+        val (silencio, textoSilencio) = Atajos.resolver(Atajos.SILENCIO, estadoDePrueba)
+        assertTrue(JSONObject(silencio.single()).getBoolean("valor"))
+        assertEquals("PC en silencio", textoSilencio)
+
+        val (mic, textoMic) = Atajos.resolver(Atajos.MICROFONO, estadoDePrueba)
+        assertEquals(ID_MICROFONO, JSONObject(mic.single()).getString("id"))
+        assertEquals("Micrófono apagado", textoMic)
+
+        val (nada, textoNada) = Atajos.resolver(Atajos.MICROFONO, estadoDePrueba.copy(microfono = null))
+        assertTrue(nada.isEmpty())
+        assertEquals("La PC no tiene micrófono", textoNada)
+    }
 }

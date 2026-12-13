@@ -1,0 +1,136 @@
+//! Cómo anda la PC: uso de CPU y RAM, la placa de video (NVIDIA) y los FPS del juego.
+
+#[cfg(any(windows, chequeo_windows))]
+mod fps;
+#[cfg(any(windows, chequeo_windows))]
+mod nvml;
+#[cfg(not(any(windows, chequeo_windows)))]
+mod prueba;
+#[cfg(any(windows, chequeo_windows))]
+mod windows;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use serde::Serialize;
+use tokio::sync::watch;
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Rendimiento {
+    /// Uso de la CPU, de 0 a 100.
+    pub cpu: f32,
+    /// En MB.
+    pub ram_usada: u64,
+    pub ram_total: u64,
+    /// `None` si no hay una placa NVIDIA.
+    pub gpu: Option<Gpu>,
+    /// Los FPS de la ventana que está adelante, si está dibujando algo.
+    pub fps: Option<Fps>,
+    pub fps_estado: EstadoFps,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Gpu {
+    pub nombre: String,
+    /// De 0 a 100.
+    pub uso: u32,
+    /// En grados.
+    pub temperatura: u32,
+    /// En MB.
+    pub vram_usada: u64,
+    pub vram_total: u64,
+    /// En watts.
+    pub potencia: Option<u32>,
+    /// Del 0 al 100 %.
+    pub ventilador: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Fps {
+    /// El juego o la app: «Cyberpunk 2077».
+    pub app: String,
+    pub valor: f32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(not(any(windows, chequeo_windows)), allow(dead_code))]
+pub enum EstadoFps {
+    #[default]
+    Preparando,
+    Midiendo,
+    /// Falta el permiso de Windows (habilitar-fps.cmd).
+    SinPermiso,
+    NoDisponible,
+}
+
+pub trait Fuente {
+    /// Se llama una vez por segundo.
+    fn leer(&mut self) -> Rendimiento;
+}
+
+/// Mide una vez por segundo mientras haya celus conectados.
+pub fn correr(salida: watch::Sender<Arc<Rendimiento>>, clientes: Arc<AtomicUsize>) {
+    let mut fuente = crear();
+    loop {
+        if clientes.load(Ordering::Relaxed) > 0 {
+            let medido = fuente.leer();
+            if **salida.borrow() != medido {
+                salida.send_replace(Arc::new(medido));
+            }
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+#[cfg(any(windows, chequeo_windows))]
+fn crear() -> Box<dyn Fuente> {
+    Box::new(windows::Windows::new())
+}
+
+#[cfg(not(any(windows, chequeo_windows)))]
+fn crear() -> Box<dyn Fuente> {
+    Box::new(prueba::Prueba::new())
+}
+
+/// Uso de CPU entre dos lecturas de los tiempos del sistema (ocioso, núcleo, usuario).
+/// El tiempo de núcleo ya incluye el ocioso.
+#[cfg_attr(not(any(windows, chequeo_windows)), allow(dead_code))]
+pub fn uso_cpu(antes: (u64, u64, u64), ahora: (u64, u64, u64)) -> f32 {
+    let ocioso = ahora.0.saturating_sub(antes.0) as f64;
+    let total = ahora.1.saturating_sub(antes.1) as f64 + ahora.2.saturating_sub(antes.2) as f64;
+    if total <= 0.0 {
+        return 0.0;
+    }
+    (((total - ocioso) / total * 100.0).clamp(0.0, 100.0) * 10.0).round() as f32 / 10.0
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn calcula_el_uso_de_cpu() {
+        // 100 de núcleo (con 75 ociosos) + 100 de usuario: 125 de 200 trabajando.
+        assert_eq!(uso_cpu((0, 0, 0), (75, 100, 100)), 62.5);
+        assert_eq!(uso_cpu((10, 10, 10), (10, 10, 10)), 0.0);
+    }
+
+    #[test]
+    fn se_manda_como_espera_el_celu() {
+        let r = Rendimiento {
+            cpu: 12.5,
+            fps: Some(Fps {
+                app: "Juego".into(),
+                valor: 144.0,
+            }),
+            fps_estado: EstadoFps::SinPermiso,
+            ..Default::default()
+        };
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(json["fps_estado"], "sin_permiso");
+        assert_eq!(json["fps"]["valor"], 144.0);
+        assert!(json["gpu"].is_null());
+    }
+}

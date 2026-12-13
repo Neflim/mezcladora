@@ -5,7 +5,9 @@ mod anuncio;
 mod audio;
 mod discord;
 mod emparejar;
+mod medios;
 mod protocolo;
+mod rendimiento;
 mod servidor;
 
 #[cfg(any(windows, chequeo_windows))]
@@ -88,6 +90,20 @@ fn arrancar() -> anyhow::Result<()> {
         .name("discord".into())
         .spawn(move || discord::correr(carpeta_discord, comandos_discord_rx, salidas_discord))?;
 
+    let (medios_tx, medios_rx) = watch::channel(Arc::new(None));
+    let (comandos_medios_tx, comandos_medios_rx) = std::sync::mpsc::channel();
+    let clientes_medios = clientes.clone();
+    std::thread::Builder::new()
+        .name("medios".into())
+        .spawn(move || medios::correr(comandos_medios_rx, medios_tx, clientes_medios))?;
+
+    let (rendimiento_tx, rendimiento_rx) =
+        watch::channel(Arc::new(rendimiento::Rendimiento::default()));
+    let clientes_rendimiento = clientes.clone();
+    std::thread::Builder::new()
+        .name("rendimiento".into())
+        .spawn(move || rendimiento::correr(rendimiento_tx, clientes_rendimiento))?;
+
     let emparejados = Arc::new(Mutex::new(Emparejados::cargar(&carpeta)));
     let servidor = Arc::new(Servidor {
         pc: pc.clone(),
@@ -98,6 +114,9 @@ fn arrancar() -> anyhow::Result<()> {
         discord: discord_rx,
         hablando: hablando_rx,
         comandos_discord: comandos_discord_tx,
+        medios: medios_rx,
+        comandos_medios: comandos_medios_tx,
+        rendimiento: rendimiento_rx,
         clientes,
         emparejados: emparejados.clone(),
         avisos: crear_avisos(),

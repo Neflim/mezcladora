@@ -1,5 +1,6 @@
 package io.github.neflim.mezcladora.nucleo
 
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -11,11 +12,57 @@ const val PUERTO = 47800
 /** El `id` del volumen general de la PC. */
 const val ID_GENERAL = "general"
 
+/** El `id` del micrófono de la PC. */
+const val ID_MICROFONO = "microfono"
+
 data class Control(val volumen: Float, val silencio: Boolean)
 
 data class App(val id: String, val nombre: String, val volumen: Float, val silencio: Boolean)
 
-data class Estado(val pc: String, val general: Control?, val apps: List<App>)
+/** Por dónde sale el sonido: parlantes, auriculares. `activa` es la que usa Windows ahora. */
+data class SalidaAudio(val id: String, val nombre: String, val activa: Boolean)
+
+data class Estado(
+    val pc: String,
+    val general: Control?,
+    val apps: List<App>,
+    val microfono: Control? = null,
+    val salidas: List<SalidaAudio> = emptyList(),
+)
+
+/** Lo que suena en la PC (Spotify, YouTube…). `tapa` es la imagen en base64. */
+data class InfoMedios(
+    val titulo: String,
+    val artista: String,
+    val app: String,
+    val reproduciendo: Boolean,
+    val tapa: String?,
+)
+
+/** La placa de video. Uso y ventilador en %, temperatura en °C, VRAM en MB, potencia en W. */
+data class Gpu(
+    val nombre: String,
+    val uso: Int,
+    val temperatura: Int,
+    val vramUsada: Long,
+    val vramTotal: Long,
+    val potencia: Int?,
+    val ventilador: Int?,
+)
+
+data class Fps(val app: String, val valor: Int)
+
+/**
+ * Cómo anda la PC. RAM en MB. `fpsEstado` es uno de: preparando, midiendo, sin_permiso, no_disponible.
+ */
+data class Rendimiento(
+    val cpu: Int,
+    val ramUsada: Long,
+    val ramTotal: Long,
+    val gpu: Gpu?,
+    val fps: Fps?,
+    val fpsEstado: String,
+)
 
 /** Una persona del canal de voz de Discord. `volumen` va de 0 a 200, como en Discord. */
 data class PersonaDiscord(
@@ -46,11 +93,21 @@ sealed interface DeLaPc {
     data class Emparejado(val token: String) : DeLaPc
     data class Rechazado(val motivo: String) : DeLaPc
     data class EstadoNuevo(val estado: Estado) : DeLaPc
-    data class Niveles(val general: Float, val apps: Map<String, Float>) : DeLaPc
+    data class Niveles(val general: Float, val apps: Map<String, Float>, val microfono: Float = 0f) : DeLaPc
     data class Icono(val id: String, val png: String) : DeLaPc
     data class Discord(val estado: EstadoDiscord) : DeLaPc
     data class Hablando(val ids: Set<String>) : DeLaPc
+    data class Medios(val info: InfoMedios?) : DeLaPc
+    data class RendimientoNuevo(val rendimiento: Rendimiento) : DeLaPc
 }
+
+private fun JSONObject.textoONulo(clave: String): String? =
+    if (isNull(clave)) null else optString(clave).ifBlank { null }
+
+private fun JSONObject.enteroONulo(clave: String): Int? = if (isNull(clave)) null else optDouble(clave).toInt()
+
+private fun leerControl(j: JSONObject?): Control? =
+    j?.let { Control(it.getDouble("volumen").toFloat(), it.getBoolean("silencio")) }
 
 /** Lee un mensaje de la PC. Los que no se entienden se ignoran (`null`). */
 fun leerMensaje(linea: String): DeLaPc? = try {
@@ -61,21 +118,35 @@ fun leerMensaje(linea: String): DeLaPc? = try {
         "emparejado" -> DeLaPc.Emparejado(j.getString("token"))
         "rechazado" -> DeLaPc.Rechazado(j.optString("motivo"))
         "estado" -> {
-            val general = j.optJSONObject("general")?.let {
-                Control(it.getDouble("volumen").toFloat(), it.getBoolean("silencio"))
-            }
             val lista = j.getJSONArray("apps")
             val apps = (0 until lista.length()).map { i ->
                 val a = lista.getJSONObject(i)
                 App(a.getString("id"), a.getString("nombre"), a.getDouble("volumen").toFloat(), a.getBoolean("silencio"))
             }
-            DeLaPc.EstadoNuevo(Estado(j.optString("pc"), general, apps))
+            val listaSalidas = j.optJSONArray("salidas") ?: JSONArray()
+            val salidas = (0 until listaSalidas.length()).map { i ->
+                val s = listaSalidas.getJSONObject(i)
+                SalidaAudio(s.getString("id"), s.getString("nombre"), s.optBoolean("activa"))
+            }
+            DeLaPc.EstadoNuevo(
+                Estado(
+                    j.optString("pc"),
+                    leerControl(j.optJSONObject("general")),
+                    apps,
+                    leerControl(j.optJSONObject("microfono")),
+                    salidas,
+                ),
+            )
         }
         "niveles" -> {
             val apps = j.optJSONObject("apps")
             val mapa = mutableMapOf<String, Float>()
             apps?.keys()?.forEach { id -> mapa[id] = apps.getDouble(id).toFloat() }
-            DeLaPc.Niveles(j.optDouble("general", 0.0).toFloat(), mapa)
+            DeLaPc.Niveles(
+                j.optDouble("general", 0.0).toFloat(),
+                mapa,
+                j.optDouble("microfono", 0.0).toFloat(),
+            )
         }
         "icono" -> DeLaPc.Icono(j.getString("id"), j.getString("png"))
         "discord" -> {
@@ -96,6 +167,42 @@ fun leerMensaje(linea: String): DeLaPc? = try {
         "hablando" -> {
             val ids = j.optJSONArray("ids")
             DeLaPc.Hablando((0 until (ids?.length() ?: 0)).map { ids!!.getString(it) }.toSet())
+        }
+        "medios" -> {
+            val info = j.optJSONObject("info")?.let {
+                InfoMedios(
+                    it.optString("titulo"),
+                    it.optString("artista"),
+                    it.optString("app"),
+                    it.optBoolean("reproduciendo"),
+                    it.textoONulo("tapa"),
+                )
+            }
+            DeLaPc.Medios(info)
+        }
+        "rendimiento" -> {
+            val gpu = j.optJSONObject("gpu")?.let {
+                Gpu(
+                    it.optString("nombre"),
+                    it.optInt("uso"),
+                    it.optInt("temperatura"),
+                    it.optLong("vram_usada"),
+                    it.optLong("vram_total"),
+                    it.enteroONulo("potencia"),
+                    it.enteroONulo("ventilador"),
+                )
+            }
+            val fps = j.optJSONObject("fps")?.let { Fps(it.optString("app"), Math.round(it.optDouble("valor")).toInt()) }
+            DeLaPc.RendimientoNuevo(
+                Rendimiento(
+                    Math.round(j.optDouble("cpu")).toInt(),
+                    j.optLong("ram_usada"),
+                    j.optLong("ram_total"),
+                    gpu,
+                    fps,
+                    j.optString("fps_estado", "preparando"),
+                ),
+            )
         }
         else -> null
     }
@@ -129,6 +236,91 @@ object Mensajes {
         JSONObject().put("tipo", "discord_silencio").put("id", id).put("valor", valor).toString()
 
     fun discordReintentar(): String = JSONObject().put("tipo", "discord_reintentar").toString()
+
+    fun salida(id: String): String = JSONObject().put("tipo", "salida").put("id", id).toString()
+
+    /** `accion`: «play_pausa», «siguiente» o «anterior». */
+    fun medios(accion: String): String = JSONObject().put("tipo", "medios").put("accion", accion).toString()
+}
+
+/** Cómo deja una escena el volumen de algo. */
+data class Ajuste(val volumen: Float, val silencio: Boolean)
+
+/**
+ * Volúmenes guardados para aplicar de un toque: «Modo juego». Las claves son ids de apps, general o
+ * micrófono. `salida` es el dispositivo de sonido que estaba elegido (auriculares, parlantes).
+ */
+data class Escena(val nombre: String, val ajustes: Map<String, Ajuste>, val salida: String? = null)
+
+/** Las escenas se guardan en el celu como JSON. */
+object Escenas {
+    fun escribir(escenas: List<Escena>): String {
+        val lista = JSONArray()
+        for (escena in escenas) {
+            val ajustes = JSONObject()
+            for ((id, ajuste) in escena.ajustes) {
+                ajustes.put(id, JSONObject().put("volumen", ajuste.volumen.toDouble()).put("silencio", ajuste.silencio))
+            }
+            lista.put(
+                JSONObject()
+                    .put("nombre", escena.nombre)
+                    .put("ajustes", ajustes)
+                    .put("salida", escena.salida ?: JSONObject.NULL),
+            )
+        }
+        return lista.toString()
+    }
+
+    fun leer(texto: String?): List<Escena> = try {
+        val lista = JSONArray(texto ?: "[]")
+        (0 until lista.length()).map { i ->
+            val e = lista.getJSONObject(i)
+            val ajustes = e.getJSONObject("ajustes")
+            Escena(
+                e.getString("nombre"),
+                ajustes.keys().asSequence().associateWith { id ->
+                    val a = ajustes.getJSONObject(id)
+                    Ajuste(a.getDouble("volumen").toFloat().coerceIn(0f, 1f), a.getBoolean("silencio"))
+                },
+                e.textoONulo("salida"),
+            )
+        }
+    } catch (e: JSONException) {
+        emptyList()
+    }
+
+    /**
+     * Lo que hay que mandarle a la PC para aplicar la escena, solo con lo que existe ahora: el cambio
+     * de salida (si hace falta) y después los volúmenes.
+     */
+    fun mensajes(escena: Escena, estado: Estado): Pair<String?, List<String>> {
+        val existen = buildSet {
+            if (estado.general != null) add(ID_GENERAL)
+            if (estado.microfono != null) add(ID_MICROFONO)
+            estado.apps.forEach { add(it.id) }
+        }
+        // La salida va primero: el volumen general es el de la salida que quede elegida.
+        val salida = escena.salida?.takeIf { id -> estado.salidas.any { it.id == id && !it.activa } }
+        val volumenes = escena.ajustes.filterKeys { it in existen }.flatMap { (id, ajuste) ->
+            listOf(Mensajes.volumen(id, ajuste.volumen), Mensajes.silencio(id, ajuste.silencio))
+        }
+        return salida?.let { Mensajes.salida(it) } to volumenes
+    }
+
+    /** Una foto de cómo está todo ahora. */
+    fun capturar(nombre: String, estado: Estado): Escena {
+        val ajustes = linkedMapOf<String, Ajuste>()
+        estado.general?.let { ajustes[ID_GENERAL] = Ajuste(it.volumen, it.silencio) }
+        estado.microfono?.let { ajustes[ID_MICROFONO] = Ajuste(it.volumen, it.silencio) }
+        estado.apps.forEach { ajustes[it.id] = Ajuste(it.volumen, it.silencio) }
+        return Escena(nombre, ajustes, estado.salidas.firstOrNull { it.activa }?.id)
+    }
+}
+
+/** Las apps en el orden de la lista: primero las favoritas; las ocultas aparte. */
+fun ordenarApps(apps: List<App>, favoritas: Set<String>, ocultas: Set<String>): Pair<List<App>, List<App>> {
+    val (escondidas, visibles) = apps.partition { it.id in ocultas }
+    return visibles.sortedBy { if (it.id in favoritas) 0 else 1 } to escondidas
 }
 
 /** «192.168.0.10» o «192.168.0.10:47800» → host y puerto. `null` si no se entiende. */

@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_fondo"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="14dp"
+    android:paddingEnd="8dp">
+
+    <LinearLayout
+        android:id="@+id/textos"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/titulo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Mezcladora"
+            android:textColor="#EDEDED"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/estado"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Volumen de la PC"
+            android:textColor="#8A8A8A"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <ImageView
+        android:id="@+id/menos"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_marginStart="6dp"
+        android:background="@drawable/widget_boton"
+        android:contentDescription="Bajar el volumen de la PC"
+        android:padding="11dp"
+        android:src="@drawable/widget_menos" />
+
+    <ImageView
+        android:id="@+id/mas"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_marginStart="6dp"
+        android:background="@drawable/widget_boton"
+        android:contentDescription="Subir el volumen de la PC"
+        android:padding="11dp"
+        android:src="@drawable/widget_mas" />
+
+    <ImageView
+        android:id="@+id/silencio"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_marginStart="6dp"
+        android:background="@drawable/widget_boton"
+        android:contentDescription="Silenciar la PC"
+        android:padding="11dp"
+        android:src="@drawable/widget_silencio" />
+
+    <ImageView
+        android:id="@+id/microfono"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_marginStart="6dp"
+        android:background="@drawable/widget_boton"
+        android:contentDescription="Apagar o prender el micrófono"
+        android:padding="11dp"
+        android:src="@drawable/widget_microfono" />
+</LinearLayout>

@@ -51,6 +51,55 @@ object Iconos {
     )
     val Anterior = icono("anterior", "m15 18-6-6 6-6")
     val Siguiente = icono("siguiente", "m9 18 6-6-6-6")
+    val Microfono = icono(
+        "microfono",
+        "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z",
+        "M19 10v2a7 7 0 0 1-14 0v-2",
+        "M12 19v3",
+    )
+    val MicrofonoApagado = icono(
+        "microfono-apagado",
+        "M2 2l20 20",
+        "M18.89 13.23A7.12 7.12 0 0 0 19 12v-2",
+        "M5 10v2a7 7 0 0 0 12 5",
+        "M15 9.34V5a3 3 0 0 0-5.68-1.33",
+        "M9 9v3a3 3 0 0 0 5.12 2.12",
+        "M12 19v3",
+    )
+    val Reproducir = icono("reproducir", "M6 3l14 9-14 9z")
+    val Pausa = icono(
+        "pausa",
+        "M7 4h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z",
+        "M15 4h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z",
+    )
+    val PistaAnterior = icono("pista-anterior", "M19 20L9 12l10-8z", "M5 19V5")
+    val PistaSiguiente = icono("pista-siguiente", "M5 4l10 8-10 8z", "M19 5v14")
+    val Musica = icono(
+        "musica",
+        "M9 18V5l12-2v13",
+        "M3 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
+        "M15 16a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
+    )
+    val Actividad = icono("actividad", "M22 12h-4l-3 9L9 3l-3 9H2")
+    val Lapiz = icono("lapiz", "M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z")
+    val Listo = icono("listo", "M20 6L9 17l-5-5")
+    val Estrella = icono(
+        "estrella",
+        "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z",
+    )
+    val Ojo = icono(
+        "ojo",
+        "M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z",
+        "M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
+    )
+    val OjoTachado = icono(
+        "ojo-tachado",
+        "M2 2l20 20",
+        "M6.71 6.71C3.9 8.4 2 12 2 12s3.5 7 10 7c1.94 0 3.62-.62 5-1.5",
+        "M10.73 5.08A10 10 0 0 1 12 5c6.5 0 10 7 10 7a13 13 0 0 1-1.67 2.68",
+        "M14.12 14.12a3 3 0 1 1-4.24-4.24",
+    )
+    val Cruz = icono("cruz", "M18 6L6 18", "M6 6l12 12")
     val Wifi = icono(
         "wifi",
         "M12 20h.01",

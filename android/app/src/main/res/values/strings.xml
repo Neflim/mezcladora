@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Mezcladora</string>
+    <string name="widget_nombre">Mezcladora</string>
+    <string name="widget_detalle">Volumen general, silencio y micrófono de la PC</string>
 </resources>

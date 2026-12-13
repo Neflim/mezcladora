@@ -16,7 +16,9 @@ use tokio::time::{Instant, timeout, timeout_at};
 use crate::audio::{Cambio, Comando};
 use crate::discord::{ComandoDiscord, EstadoDiscord};
 use crate::emparejar::{Emparejados, INTENTOS, codigo_nuevo, limpiar_nombre};
+use crate::medios::{AccionMedios, InfoMedios};
 use crate::protocolo::{self, DeLaPc, DelCelu, Estado, Niveles};
+use crate::rendimiento::Rendimiento;
 
 /// Cómo muestra la PC el código de emparejamiento. En Windows es un cartel.
 pub trait Avisos: Send + Sync {
@@ -33,6 +35,9 @@ pub struct Servidor {
     pub discord: watch::Receiver<Arc<EstadoDiscord>>,
     pub hablando: watch::Receiver<Arc<Vec<String>>>,
     pub comandos_discord: Sender<ComandoDiscord>,
+    pub medios: watch::Receiver<Arc<Option<InfoMedios>>>,
+    pub comandos_medios: Sender<AccionMedios>,
+    pub rendimiento: watch::Receiver<Arc<Rendimiento>>,
     pub clientes: Arc<AtomicUsize>,
     pub emparejados: Arc<Mutex<Emparejados>>,
     pub avisos: Box<dyn Avisos>,
@@ -206,13 +211,17 @@ async fn sesion(lector: BufReader<OwnedReadHalf>, mut escritura: OwnedWriteHalf,
         lector,
         s.comandos.clone(),
         s.comandos_discord.clone(),
+        s.comandos_medios.clone(),
     ));
     let mut estado = s.estado.clone();
     let mut niveles = s.niveles.clone();
     let mut discord = s.discord.clone();
     let mut hablando = s.hablando.clone();
+    let mut medios = s.medios.clone();
+    let mut rendimiento = s.rendimiento.clone();
     estado.mark_changed();
     discord.mark_changed();
+    medios.mark_changed();
     let mut iconos_enviados: HashSet<String> = HashSet::new();
 
     'sesion: loop {
@@ -269,6 +278,24 @@ async fn sesion(lector: BufReader<OwnedReadHalf>, mut escritura: OwnedWriteHalf,
                     break;
                 }
             }
+            cambio = medios.changed() => {
+                if cambio.is_err() {
+                    break;
+                }
+                let actual = medios.borrow_and_update().clone();
+                if !enviar(&mut escritura, DeLaPc::Medios { info: actual.as_ref().as_ref() }).await {
+                    break;
+                }
+            }
+            cambio = rendimiento.changed() => {
+                if cambio.is_err() {
+                    break;
+                }
+                let actual = rendimiento.borrow_and_update().clone();
+                if !enviar(&mut escritura, DeLaPc::Rendimiento(&actual)).await {
+                    break;
+                }
+            }
         }
     }
     leyendo.abort();
@@ -278,6 +305,7 @@ async fn leer_comandos(
     mut lector: BufReader<OwnedReadHalf>,
     comandos: Sender<Comando>,
     comandos_discord: Sender<ComandoDiscord>,
+    comandos_medios: Sender<AccionMedios>,
 ) {
     while let Some(linea) = leer_linea(&mut lector).await {
         let enviado = match protocolo::leer(&linea) {
@@ -305,6 +333,11 @@ async fn leer_comandos(
             Some(DelCelu::DiscordReintentar) => {
                 comandos_discord.send(ComandoDiscord::Reintentar).is_ok()
             }
+            Some(DelCelu::Salida { id }) => comandos.send(Comando::ElegirSalida { id }).is_ok(),
+            Some(DelCelu::Medios { accion }) => match AccionMedios::desde(&accion) {
+                Some(a) => comandos_medios.send(a).is_ok(),
+                None => true,
+            },
             _ => true,
         };
         if !enviado {

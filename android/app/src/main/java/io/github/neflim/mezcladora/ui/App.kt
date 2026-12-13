@@ -19,7 +19,10 @@ fun App(vm: MezcladoraViewModel) {
     BackHandler(enabled = vm.pantalla == Pantalla.Codigo || vm.pantalla == Pantalla.Conectando) {
         vm.buscar()
     }
-    BackHandler(enabled = vm.pantalla == Pantalla.Discord) { vm.cerrarDiscord() }
+    BackHandler(enabled = vm.pantalla == Pantalla.Discord || vm.pantalla == Pantalla.Rendimiento) { vm.volver() }
+    BackHandler(enabled = vm.pantalla == Pantalla.Mezcla && (vm.editando || vm.nombreEscena != null)) {
+        if (vm.nombreEscena != null) vm.cancelarEscena() else vm.alternarEdicion()
+    }
 
     Surface(
         Modifier.fillMaxSize().semantics { testTagsAsResourceId = true },
@@ -33,6 +36,7 @@ fun App(vm: MezcladoraViewModel) {
                 Pantalla.Codigo -> PantallaCodigo(vm)
                 Pantalla.Mezcla -> PantallaMezcla(vm)
                 Pantalla.Discord -> PantallaDiscord(vm)
+                Pantalla.Rendimiento -> PantallaRendimiento(vm)
             }
         }
     }

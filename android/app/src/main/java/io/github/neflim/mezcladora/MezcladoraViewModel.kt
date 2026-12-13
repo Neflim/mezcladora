@@ -3,10 +3,8 @@ package io.github.neflim.mezcladora
 import android.app.Application
 import android.content.Context
 import android.graphics.BitmapFactory
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.util.Base64
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -17,12 +15,17 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import io.github.neflim.mezcladora.nucleo.DeLaPc
+import io.github.neflim.mezcladora.nucleo.Escena
+import io.github.neflim.mezcladora.nucleo.Escenas
 import io.github.neflim.mezcladora.nucleo.Estado
 import io.github.neflim.mezcladora.nucleo.EstadoDiscord
 import io.github.neflim.mezcladora.nucleo.ID_GENERAL
+import io.github.neflim.mezcladora.nucleo.InfoMedios
 import io.github.neflim.mezcladora.nucleo.Mensajes
 import io.github.neflim.mezcladora.nucleo.PUERTO
+import io.github.neflim.mezcladora.nucleo.Rendimiento
 import io.github.neflim.mezcladora.nucleo.leerDireccion
+import io.github.neflim.mezcladora.red.nombreDelCelu
 import io.github.neflim.mezcladora.red.Buscador
 import io.github.neflim.mezcladora.red.Conexion
 import io.github.neflim.mezcladora.red.Pc
@@ -30,7 +33,7 @@ import java.net.URL
 import java.util.UUID
 import kotlin.concurrent.thread
 
-enum class Pantalla { Buscar, Conectando, Codigo, Mezcla, Discord }
+enum class Pantalla { Buscar, Conectando, Codigo, Mezcla, Discord, Rendimiento }
 
 class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     private val preferencias = app.getSharedPreferences("mezcladora", Context.MODE_PRIVATE)
@@ -42,9 +45,7 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     /** Identificador fijo de este celu, para que la PC lo reconozca. */
     private val equipo: String = preferencias.getString("equipo", null)
         ?: UUID.randomUUID().toString().also { preferencias.edit().putString("equipo", it).apply() }
-    private val nombreCelu: String =
-        Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() }
-            ?: Build.MODEL
+    private val nombreCelu: String = nombreDelCelu(app)
 
     var pantalla by mutableStateOf(Pantalla.Buscar)
         private set
@@ -56,6 +57,8 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     var estado by mutableStateOf<Estado?>(null)
         private set
     var nivelGeneral by mutableStateOf(0f)
+        private set
+    var nivelMicrofono by mutableStateOf(0f)
         private set
     var niveles by mutableStateOf<Map<String, Float>>(emptyMap())
         private set
@@ -73,6 +76,37 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     val avatares = mutableStateMapOf<String, ImageBitmap>()
     private val avataresPedidos = mutableSetOf<String>()
 
+    /** Lo que suena en la PC, o `null` si nada. */
+    var medios by mutableStateOf<InfoMedios?>(null)
+        private set
+    var tapa by mutableStateOf<ImageBitmap?>(null)
+        private set
+    private var tapaRecibida: String? = null
+
+    /** CPU, RAM, placa de video y FPS; llega una vez por segundo. */
+    var rendimiento by mutableStateOf<Rendimiento?>(null)
+        private set
+
+    /** Apps que van arriba de todo y apps que no se muestran (por su id). */
+    var favoritas by mutableStateOf(preferencias.getStringSet("favoritas", null)?.toSet() ?: emptySet())
+        private set
+    var ocultas by mutableStateOf(preferencias.getStringSet("ocultas", null)?.toSet() ?: emptySet())
+        private set
+
+    /** Modo para ordenar la lista y borrar escenas. */
+    var editando by mutableStateOf(false)
+        private set
+
+    var escenas by mutableStateOf(Escenas.leer(preferencias.getString("escenas", null)))
+        private set
+
+    /** El nombre de la escena que se está por guardar; `null` si no se está guardando ninguna. */
+    var nombreEscena by mutableStateOf<String?>(null)
+
+    /** La escena recién aplicada, para marcarla un ratito. */
+    var escenaAplicada by mutableStateOf<String?>(null)
+        private set
+
     /** Mientras se arrastra un deslizador se muestra esto y no lo que diga la PC, que llega un poco atrasado. */
     val arrastrando = mutableStateMapOf<String, Float>()
     var reconectando by mutableStateOf(false)
@@ -84,6 +118,10 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     var direccion by mutableStateOf("")
 
     private var conexion: Conexion? = null
+
+    /** Ya dentro de la mezcladora (con cualquiera de sus pantallas). */
+    private val adentro get() = pantalla == Pantalla.Mezcla || pantalla == Pantalla.Discord ||
+        pantalla == Pantalla.Rendimiento
     private var visible = false
     private var intentos = 0
 
@@ -125,6 +163,10 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
 
     fun buscar() {
         cerrarConexion()
+        medios = null
+        tapa = null
+        tapaRecibida = null
+        rendimiento = null
         reconectando = false
         pantalla = Pantalla.Buscar
         buscador.empezar()
@@ -162,7 +204,7 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     private fun conectar(destino: Pc) {
         cerrarConexion()
         pc = destino
-        if (pantalla != Pantalla.Mezcla && pantalla != Pantalla.Discord) pantalla = Pantalla.Conectando
+        if (!adentro) pantalla = Pantalla.Conectando
         lateinit var nueva: Conexion
         nueva = Conexion(
             destino.host,
@@ -200,7 +242,7 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
             is DeLaPc.Rechazado -> irABuscar(mensaje.motivo)
             is DeLaPc.EstadoNuevo -> {
                 estado = mensaje.estado
-                if (pantalla != Pantalla.Discord) pantalla = Pantalla.Mezcla
+                if (!adentro) pantalla = Pantalla.Mezcla
                 reconectando = false
                 intentos = 0
                 aviso = null
@@ -213,8 +255,18 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
             }
             is DeLaPc.Niveles -> {
                 nivelGeneral = mensaje.general
+                nivelMicrofono = mensaje.microfono
                 niveles = mensaje.apps
             }
+            is DeLaPc.Medios -> {
+                medios = mensaje.info
+                val nueva = mensaje.info?.tapa
+                if (nueva != tapaRecibida) {
+                    tapaRecibida = nueva
+                    tapa = nueva?.let(::decodificar)
+                }
+            }
+            is DeLaPc.RendimientoNuevo -> rendimiento = mensaje.rendimiento
             is DeLaPc.Icono -> decodificar(mensaje.png)?.let { iconos[mensaje.id] = it }
             is DeLaPc.Discord -> {
                 discord = mensaje.estado
@@ -241,7 +293,7 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
             )
             return
         }
-        reconectando = pantalla == Pantalla.Mezcla || pantalla == Pantalla.Discord
+        reconectando = adentro
         // Mientras tanto se busca por si la PC cambió de IP.
         buscador.empezar()
         principal.postDelayed({ if (visible && conexion == null) conectar(pc ?: destino) }, 1500L * intentos)
@@ -316,9 +368,12 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
         if (discord != null) pantalla = Pantalla.Discord
     }
 
-    fun cerrarDiscord() {
-        if (pantalla == Pantalla.Discord) pantalla = Pantalla.Mezcla
+    /** De Discord o Rendimiento a la mezcladora. */
+    fun volver() {
+        if (pantalla == Pantalla.Discord || pantalla == Pantalla.Rendimiento) pantalla = Pantalla.Mezcla
     }
+
+    fun cerrarDiscord() = volver()
 
     fun silenciarDiscord(id: String, silencio: Boolean) {
         conexion?.enviar(Mensajes.discordSilencio(id, silencio))
@@ -350,13 +405,91 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     /** Los botones de volumen del celu manejan el volumen general de la PC. */
     fun cambiarGeneral(paso: Float): Boolean {
         val general = estado?.general ?: return false
-        if (pantalla != Pantalla.Mezcla && pantalla != Pantalla.Discord) return false
+        if (!adentro) return false
         val actual = arrastrando[ID_GENERAL] ?: general.volumen
         val nuevo = (actual + paso).coerceIn(0f, 1f)
         mover(ID_GENERAL, nuevo)
         soltar(ID_GENERAL)
         if (general.silencio && paso > 0) silenciar(ID_GENERAL, false)
         return true
+    }
+
+    // ---- Música, salidas y rendimiento ----
+
+    /** `accion`: «play_pausa», «siguiente» o «anterior». */
+    fun medio(accion: String) {
+        conexion?.enviar(Mensajes.medios(accion))
+    }
+
+    fun elegirSalida(id: String) {
+        conexion?.enviar(Mensajes.salida(id))
+    }
+
+    fun abrirRendimiento() {
+        if (adentro) pantalla = Pantalla.Rendimiento
+    }
+
+    // ---- Ordenar la lista ----
+
+    fun alternarEdicion() {
+        editando = !editando
+        nombreEscena = null
+    }
+
+    fun alternarFavorita(id: String) {
+        favoritas = if (id in favoritas) favoritas - id else favoritas + id
+        preferencias.edit().putStringSet("favoritas", HashSet(favoritas)).apply()
+    }
+
+    fun alternarOculta(id: String) {
+        ocultas = if (id in ocultas) ocultas - id else ocultas + id
+        preferencias.edit().putStringSet("ocultas", HashSet(ocultas)).apply()
+    }
+
+    // ---- Escenas ----
+
+    fun empezarEscena() {
+        nombreEscena = ""
+    }
+
+    fun cancelarEscena() {
+        nombreEscena = null
+    }
+
+    /** Guarda cómo está todo ahora con el nombre escrito. Si ya había una con ese nombre, la reemplaza. */
+    fun guardarEscena() {
+        val nombre = nombreEscena?.trim()?.take(30)
+        val actual = estado
+        if (nombre.isNullOrEmpty() || actual == null) return
+        val nueva = Escenas.capturar(nombre, actual)
+        val lugar = escenas.indexOfFirst { it.nombre.equals(nombre, ignoreCase = true) }
+        escenas = if (lugar >= 0) escenas.toMutableList().also { it[lugar] = nueva } else escenas + nueva
+        guardarEscenas()
+        nombreEscena = null
+    }
+
+    fun borrarEscena(escena: Escena) {
+        escenas = escenas - escena
+        guardarEscenas()
+    }
+
+    fun aplicarEscena(escena: Escena) {
+        val actual = estado ?: return
+        val enviar = conexion ?: return
+        val (salida, volumenes) = Escenas.mensajes(escena, actual)
+        if (salida == null) {
+            volumenes.forEach(enviar::enviar)
+        } else {
+            // Se espera a que Windows cambie de salida antes de tocar los volúmenes.
+            enviar.enviar(salida)
+            principal.postDelayed({ volumenes.forEach { conexion?.enviar(it) } }, 600)
+        }
+        escenaAplicada = escena.nombre
+        principal.postDelayed({ if (escenaAplicada == escena.nombre) escenaAplicada = null }, 1800)
+    }
+
+    private fun guardarEscenas() {
+        preferencias.edit().putString("escenas", Escenas.escribir(escenas)).apply()
     }
 
     // ---- Guardado ----

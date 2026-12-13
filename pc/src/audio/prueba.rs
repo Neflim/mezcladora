@@ -2,11 +2,13 @@
 
 use std::time::Instant;
 
-use super::{Backend, CLAVE_SISTEMA, Cambio, Sesion};
-use crate::protocolo::{Control, ID_GENERAL};
+use super::{Backend, CLAVE_SISTEMA, Cambio, Lectura, NivelesCrudos, Sesion};
+use crate::protocolo::{Control, ID_GENERAL, ID_MICROFONO, SalidaAudio};
 
 pub struct Prueba {
     general: Control,
+    microfono: Control,
+    salidas: Vec<SalidaAudio>,
     sesiones: Vec<Sesion>,
     inicio: Instant,
 }
@@ -19,11 +21,24 @@ impl Prueba {
             volumen,
             silencio: false,
         };
+        let salida = |id: &str, nombre: &str, activa| SalidaAudio {
+            id: id.into(),
+            nombre: nombre.into(),
+            activa,
+        };
         Self {
             general: Control {
                 volumen: 0.6,
                 silencio: false,
             },
+            microfono: Control {
+                volumen: 0.8,
+                silencio: false,
+            },
+            salidas: vec![
+                salida("parlantes", "Parlantes (Realtek)", true),
+                salida("auriculares", "Auriculares (USB)", false),
+            ],
             sesiones: vec![
                 s("discord.exe", "Discord", 1.0),
                 s("chrome.exe", "Google Chrome", 0.8),
@@ -37,13 +52,19 @@ impl Prueba {
 }
 
 impl Backend for Prueba {
-    fn leer(&mut self) -> (Option<Control>, Vec<Sesion>) {
-        (Some(self.general), self.sesiones.clone())
+    fn leer(&mut self) -> Lectura {
+        Lectura {
+            general: Some(self.general),
+            microfono: Some(self.microfono),
+            salidas: self.salidas.clone(),
+            sesiones: self.sesiones.clone(),
+        }
     }
 
-    fn niveles(&mut self) -> (f32, Vec<(String, f32)>) {
+    fn niveles(&mut self) -> NivelesCrudos {
         let t = self.inicio.elapsed().as_secs_f32();
-        let ondas: Vec<_> = self
+        let onda = |velocidad: f32| (t * velocidad).sin() * 0.5 + 0.5;
+        let sesiones: Vec<_> = self
             .sesiones
             .iter()
             .enumerate()
@@ -51,20 +72,34 @@ impl Backend for Prueba {
                 let nivel = if s.silencio {
                     0.0
                 } else {
-                    ((t * (1.0 + i as f32)).sin() * 0.5 + 0.5) * s.volumen
+                    onda(1.0 + i as f32) * s.volumen
                 };
                 (s.clave.clone(), nivel)
             })
             .collect();
-        let general = ondas.iter().map(|(_, n)| *n).fold(0.0, f32::max) * self.general.volumen;
-        (general, ondas)
+        let general = sesiones.iter().map(|(_, n)| *n).fold(0.0, f32::max) * self.general.volumen;
+        let microfono = if self.microfono.silencio {
+            0.0
+        } else {
+            onda(3.0) * self.microfono.volumen
+        };
+        NivelesCrudos {
+            general,
+            microfono,
+            sesiones,
+        }
     }
 
     fn cambiar(&mut self, id: &str, cambio: &Cambio) {
-        if id == ID_GENERAL {
+        let control = match id {
+            ID_GENERAL => Some(&mut self.general),
+            ID_MICROFONO => Some(&mut self.microfono),
+            _ => None,
+        };
+        if let Some(c) = control {
             match *cambio {
-                Cambio::Volumen(v) => self.general.volumen = v,
-                Cambio::Silencio(s) => self.general.silencio = s,
+                Cambio::Volumen(v) => c.volumen = v,
+                Cambio::Silencio(s) => c.silencio = s,
             }
             return;
         }
@@ -72,6 +107,14 @@ impl Backend for Prueba {
             match *cambio {
                 Cambio::Volumen(v) => s.volumen = v,
                 Cambio::Silencio(silencio) => s.silencio = silencio,
+            }
+        }
+    }
+
+    fn elegir_salida(&mut self, id: &str) {
+        if self.salidas.iter().any(|s| s.id == id) {
+            for s in &mut self.salidas {
+                s.activa = s.id == id;
             }
         }
     }

@@ -18,6 +18,19 @@
   manejan el de la PC.
 - **Discord:** ves a cada persona del canal de voz en el que estás, con su volumen (0 a 200%),
   su botón de silencio y una marca cuando habla. Cambia solo lo que escuchás vos.
+- **Lo que está sonando:** la canción o el video (Spotify, YouTube, el reproductor que sea), con
+  su tapa y los botones de anterior, pausa y siguiente.
+- **Micrófono:** su volumen, una barrita cuando hablás y un botón para apagarlo.
+- **Auriculares o parlantes:** debajo del volumen general elegís por dónde sale el sonido.
+- **Escenas:** guardás cómo está todo («Modo juego», «Llamada») y lo volvés a poner de un toque.
+  Guardan el volumen y el silencio de cada app, del general y del micrófono, y la salida elegida.
+  Las apps que no estén abiertas se saltean.
+- **Rendimiento:** los FPS del juego que está adelante, la placa de video NVIDIA (uso,
+  temperatura, memoria, consumo y ventilador), el uso de CPU y la RAM.
+- **Ordenar la lista:** con el lápiz de arriba marcás apps favoritas (van primero) y ocultás las
+  que no te interesan.
+- **Widget** para la pantalla de inicio: bajar, subir y silenciar la PC, y apagar el micrófono,
+  sin abrir la app.
 
 Hay dos partes: un programa para la PC (Windows) y una app para el celu (Android).
 
@@ -67,6 +80,28 @@ Después, en el celu aparece la tarjeta **Discord · cada persona**.
   (por ejemplo, un Stream Deck) no puede hacerlo al mismo tiempo.
 - Una app de Discord sin aprobar solo funciona para quienes estén en su lista de **App Testers**
   (hasta 50). Si Discord no te deja conectar, agregate ahí.
+
+## FPS de los juegos
+
+Windows solo deja medir los FPS a los usuarios del grupo **Usuarios del registro de rendimiento**.
+Se hace una sola vez por PC:
+
+1. Abrí **`habilitar-fps.cmd`** (viene en el .zip, al lado de `mezcladora.exe`, y también está en
+   [`herramientas`](herramientas)).
+2. Aceptá el cartel de administrador de Windows.
+3. Cerrá sesión en Windows (o reiniciá) una vez.
+
+Mientras tanto, la pantalla de rendimiento avisa que falta el permiso. Los FPS son los de la
+ventana que está adelante, contando los cuadros que dibuja (DirectX).
+
+Los datos de la placa de video salen del driver de NVIDIA (NVML, el mismo que usa la app de
+NVIDIA): no hace falta instalar nada más. Con otras placas se ven CPU, RAM y FPS.
+
+## El widget
+
+Mantené apretado un lugar vacío de la pantalla de inicio → **Widgets** → **Mezcladora**. Usa la
+misma PC y el mismo emparejamiento que la app; si la PC no está prendida o no está en el Wi-Fi,
+lo dice en el widget. Tocando el nombre se abre la app.
 
 ## El ícono de la PC
 
@@ -128,7 +163,9 @@ Cloudflare Pages.
 | `pc/` | El programa de la PC, en Rust: lee y cambia el audio de Windows (WASAPI), atiende al celu y pone el ícono en la bandeja |
 | `pc/src/discord/` | La conexión con Discord de escritorio (RPC por la tubería local `discord-ipc`) |
 | `pc/pruebas/discord_falso.py` | Un Discord de mentira para las pruebas |
-| `herramientas/` | `conectar-discord.cmd`, para configurar Discord |
+| `pc/src/medios/` | Lo que está sonando y sus controles (los controles multimedia de Windows) |
+| `pc/src/rendimiento/` | CPU, RAM, la placa NVIDIA (NVML) y los FPS (eventos de DirectX por ETW) |
+| `herramientas/` | `conectar-discord.cmd`, para configurar Discord, y `habilitar-fps.cmd`, el permiso para los FPS |
 | `android/` | La app del celu, en Kotlin con Jetpack Compose |
 | `android/pruebas/emulador.py` | Prueba la app en un emulador contra el programa de la PC |
 
@@ -138,7 +175,7 @@ está explicado en `pc/src/protocolo.rs` y copiado en
 La PC se anuncia en el Wi-Fi por mDNS (`_mezcladora._tcp`).
 
 **Probar sin Windows:** en Linux, `cargo run` dentro de `pc/` arranca el programa con audio de
-mentira (Discord, Chrome y Spotify) y muestra el código de emparejamiento en la consola. Para
+mentira (Discord, Chrome y Spotify, una canción y un juego de prueba) y muestra el código de emparejamiento en la consola. Para
 probar Discord, corré `pruebas/discord_falso.py` y poné un `discord.json` con
 `"api": "http://127.0.0.1:47900"` (así lo hace `.github/workflows/release.yml`).
 
@@ -151,7 +188,7 @@ y publica un release con el `.exe` y el `.apk` (`.github/workflows/release.yml`)
 **Android 17:** la app apunta a Android 16 (`targetSdk = 36`). Cuando se suba a 37, Android va a
 exigir pedir el permiso de red local (`ACCESS_LOCAL_NETWORK`) para hablar con la PC.
 
-## Lo que viene
+## Algún día
 
 - Chrome: el volumen de cada pestaña que suena.
 

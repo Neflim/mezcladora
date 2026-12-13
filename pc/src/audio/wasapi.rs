@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{CloseHandle, S_OK};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
@@ -9,24 +10,78 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 use windows::Win32::Media::Audio::{
-    AudioSessionStateExpired, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator,
-    ISimpleAudioVolume, MMDeviceEnumerator, eMultimedia, eRender,
+    AudioSessionStateExpired, DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionManager2,
+    IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, eCapture,
+    eCommunications, eConsole, eMultimedia, eRender,
 };
 use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
+use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
 use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, STGM_READ,
 };
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::Shell::SHDefExtractIconW;
 use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO};
-use windows::core::{HSTRING, Interface, PCWSTR, PWSTR};
+use windows::core::{GUID, HSTRING, Interface, PCWSTR, PWSTR};
 
-use super::{Backend, CLAVE_SISTEMA, Cambio, Sesion};
-use crate::protocolo::{Control, ID_GENERAL};
+use super::{Backend, CLAVE_SISTEMA, Cambio, Lectura, NivelesCrudos, Sesion};
+use crate::protocolo::{Control, ID_GENERAL, ID_MICROFONO, SalidaAudio};
+
+/// El micrófono predeterminado.
+#[derive(Clone)]
+struct Microfono {
+    id: String,
+    volumen: IAudioEndpointVolume,
+    medidor: IAudioMeterInformation,
+}
+
+/// La interfaz que usa el propio Windows para cambiar el dispositivo predeterminado. No está
+/// documentada, pero es la que usan desde hace años EarTrumpet y otros mezcladores.
+/// Solo importa el orden: los métodos que no se usan van con tipos genéricos.
+mod politica {
+    #![allow(non_snake_case, dead_code)]
+
+    use core::ffi::c_void;
+
+    use windows::Win32::Media::Audio::ERole;
+    use windows::core::{HRESULT, IUnknown, PCWSTR, interface};
+
+    #[interface("f8679f50-850a-41cf-9c72-430f290290c8")]
+    pub unsafe trait IPolicyConfig: IUnknown {
+        fn GetMixFormat(&self, id: PCWSTR, formato: *mut *mut c_void) -> HRESULT;
+        fn GetDeviceFormat(&self, id: PCWSTR, defecto: i32, formato: *mut *mut c_void) -> HRESULT;
+        fn ResetDeviceFormat(&self, id: PCWSTR) -> HRESULT;
+        fn SetDeviceFormat(&self, id: PCWSTR, a: *mut c_void, b: *mut c_void) -> HRESULT;
+        fn GetProcessingPeriod(
+            &self,
+            id: PCWSTR,
+            defecto: i32,
+            a: *mut i64,
+            b: *mut i64,
+        ) -> HRESULT;
+        fn SetProcessingPeriod(&self, id: PCWSTR, periodo: *mut i64) -> HRESULT;
+        fn GetShareMode(&self, id: PCWSTR, modo: *mut c_void) -> HRESULT;
+        fn SetShareMode(&self, id: PCWSTR, modo: *mut c_void) -> HRESULT;
+        fn GetPropertyValue(&self, id: PCWSTR, clave: *const c_void, valor: *mut c_void)
+        -> HRESULT;
+        fn SetPropertyValue(&self, id: PCWSTR, clave: *const c_void, valor: *mut c_void)
+        -> HRESULT;
+        fn SetDefaultEndpoint(&self, id: PCWSTR, rol: ERole) -> HRESULT;
+        fn SetEndpointVisibility(&self, id: PCWSTR, visible: i32) -> HRESULT;
+    }
+
+    /// Los métodos de la interfaz son privados de este módulo: este es el único que se usa afuera.
+    pub unsafe fn usar_por_defecto(politica: &IPolicyConfig, id: PCWSTR, rol: ERole) -> HRESULT {
+        unsafe { politica.SetDefaultEndpoint(id, rol) }
+    }
+}
+use politica::IPolicyConfig;
+
+const CLSID_POLICY_CONFIG: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
 
 /// Tamaño de los íconos que se mandan al celu.
 const TAM_ICONO: i32 = 64;
@@ -48,6 +103,9 @@ struct SesionViva {
 pub struct Wasapi {
     enumerador: IMMDeviceEnumerator,
     dispositivo: Option<Dispositivo>,
+    microfono: Option<Microfono>,
+    /// Nombre de cada salida de audio, por id.
+    nombres_salida: HashMap<String, String>,
     sesiones: Vec<SesionViva>,
     /// Ruta del .exe de cada proceso (los que no se pueden abrir quedan en `None`).
     rutas: HashMap<u32, Option<String>>,
@@ -65,6 +123,8 @@ impl Wasapi {
             Ok(Self {
                 enumerador,
                 dispositivo: None,
+                microfono: None,
+                nombres_salida: HashMap::new(),
                 sesiones: Vec::new(),
                 rutas: HashMap::new(),
                 nombres: HashMap::new(),
@@ -103,6 +163,67 @@ impl Wasapi {
         self.dispositivo.clone()
     }
 
+    /// El micrófono que usa Windows ahora (si cambió, abre el nuevo).
+    fn refrescar_microfono(&mut self) -> Option<Microfono> {
+        let Ok(dispositivo) =
+            (unsafe { self.enumerador.GetDefaultAudioEndpoint(eCapture, eConsole) })
+        else {
+            self.microfono = None;
+            return None;
+        };
+        let id = unsafe { dispositivo.GetId() }
+            .map(|p| unsafe { tomar_texto(p) })
+            .unwrap_or_default();
+        if self.microfono.as_ref().map(|m| &m.id) != Some(&id) {
+            self.microfono = unsafe {
+                (|| -> windows::core::Result<Microfono> {
+                    Ok(Microfono {
+                        id,
+                        volumen: dispositivo.Activate(CLSCTX_ALL, None)?,
+                        medidor: dispositivo.Activate(CLSCTX_ALL, None)?,
+                    })
+                })()
+                .ok()
+            };
+        }
+        self.microfono.clone()
+    }
+
+    /// Las salidas de audio conectadas, marcando la que se usa ahora.
+    fn salidas(&mut self) -> Vec<SalidaAudio> {
+        let activa = self.dispositivo.as_ref().map(|d| d.id.clone());
+        let Ok(coleccion) = (unsafe {
+            self.enumerador
+                .EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)
+        }) else {
+            return Vec::new();
+        };
+        let cantidad = unsafe { coleccion.GetCount() }.unwrap_or(0);
+        let mut lista = Vec::new();
+        for i in 0..cantidad {
+            let Ok(dispositivo) = (unsafe { coleccion.Item(i) }) else {
+                continue;
+            };
+            let Ok(id) = (unsafe { dispositivo.GetId() }).map(|p| unsafe { tomar_texto(p) }) else {
+                continue;
+            };
+            let nombre = self
+                .nombres_salida
+                .entry(id.clone())
+                .or_insert_with(|| {
+                    nombre_de_dispositivo(&dispositivo).unwrap_or_else(|| "Salida de audio".into())
+                })
+                .clone();
+            lista.push(SalidaAudio {
+                activa: Some(&id) == activa.as_ref(),
+                id,
+                nombre,
+            });
+        }
+        lista.sort_by_key(|s| s.nombre.to_lowercase());
+        lista
+    }
+
     fn ruta(&mut self, pid: u32) -> Option<String> {
         if pid == 0 {
             return None;
@@ -122,10 +243,19 @@ impl Wasapi {
 }
 
 impl Backend for Wasapi {
-    fn leer(&mut self) -> (Option<Control>, Vec<Sesion>) {
+    fn leer(&mut self) -> Lectura {
         self.sesiones.clear();
+        let microfono = self.refrescar_microfono().map(|m| unsafe {
+            Control {
+                volumen: m.volumen.GetMasterVolumeLevelScalar().unwrap_or(0.0),
+                silencio: m.volumen.GetMute().map(|b| b.as_bool()).unwrap_or(false),
+            }
+        });
         let Some(d) = self.refrescar_dispositivo() else {
-            return (None, Vec::new());
+            return Lectura {
+                microfono,
+                ..Default::default()
+            };
         };
         let general = unsafe {
             Control {
@@ -133,10 +263,16 @@ impl Backend for Wasapi {
                 silencio: d.volumen.GetMute().map(|b| b.as_bool()).unwrap_or(false),
             }
         };
+        let salidas = self.salidas();
 
         let mut lista = Vec::new();
         let Ok(enumerador) = (unsafe { d.sesiones.GetSessionEnumerator() }) else {
-            return (Some(general), lista);
+            return Lectura {
+                general: Some(general),
+                microfono,
+                salidas,
+                sesiones: lista,
+            };
         };
         let cantidad = unsafe { enumerador.GetCount() }.unwrap_or(0);
         let mut pids = HashSet::new();
@@ -192,10 +328,20 @@ impl Backend for Wasapi {
         }
         // Los procesos que ya no están se olvidan (Windows puede reusar sus números).
         self.rutas.retain(|pid, _| pids.contains(pid));
-        (Some(general), lista)
+        Lectura {
+            general: Some(general),
+            microfono,
+            salidas,
+            sesiones: lista,
+        }
     }
 
-    fn niveles(&mut self) -> (f32, Vec<(String, f32)>) {
+    fn niveles(&mut self) -> NivelesCrudos {
+        let microfono = self
+            .microfono
+            .as_ref()
+            .and_then(|m| unsafe { m.medidor.GetPeakValue() }.ok())
+            .unwrap_or(0.0);
         let general = self
             .dispositivo
             .as_ref()
@@ -211,17 +357,26 @@ impl Backend for Wasapi {
                 )
             })
             .collect();
-        (general, sesiones)
+        NivelesCrudos {
+            general,
+            microfono,
+            sesiones,
+        }
     }
 
     fn cambiar(&mut self, id: &str, cambio: &Cambio) {
         let nada = std::ptr::null();
-        if id == ID_GENERAL {
-            if let Some(d) = &self.dispositivo {
+        let extremo = match id {
+            ID_GENERAL => Some(self.dispositivo.as_ref().map(|d| &d.volumen)),
+            ID_MICROFONO => Some(self.microfono.as_ref().map(|m| &m.volumen)),
+            _ => None,
+        };
+        if let Some(extremo) = extremo {
+            if let Some(volumen) = extremo {
                 let _ = unsafe {
                     match *cambio {
-                        Cambio::Volumen(v) => d.volumen.SetMasterVolumeLevelScalar(v, nada),
-                        Cambio::Silencio(s) => d.volumen.SetMute(s, nada),
+                        Cambio::Volumen(v) => volumen.SetMasterVolumeLevelScalar(v, nada),
+                        Cambio::Silencio(s) => volumen.SetMute(s, nada),
                     }
                 };
             }
@@ -237,10 +392,48 @@ impl Backend for Wasapi {
         }
     }
 
+    fn elegir_salida(&mut self, id: &str) {
+        if !self.salidas().iter().any(|s| s.id == id) {
+            return;
+        }
+        unsafe {
+            let Ok(configuracion) =
+                CoCreateInstance::<_, IPolicyConfig>(&CLSID_POLICY_CONFIG, None, CLSCTX_ALL)
+            else {
+                return;
+            };
+            let id = HSTRING::from(id);
+            // Los tres roles: así cambian juntos la música, los juegos y las llamadas.
+            for rol in [eConsole, eMultimedia, eCommunications] {
+                let _ = politica::usar_por_defecto(&configuracion, PCWSTR(id.as_ptr()), rol);
+            }
+        }
+        // Los cambios que vengan atrás (por ejemplo, de una escena) ya van a la salida nueva.
+        self.refrescar_dispositivo();
+    }
+
     fn icono(&mut self, clave: &str) -> Option<Vec<u8>> {
         let ruta = self.rutas_por_clave.get(clave)?;
         unsafe { icono_png(ruta) }
     }
+}
+
+/// «Auriculares (Realtek USB Audio)», como en el ícono de volumen de Windows.
+fn nombre_de_dispositivo(dispositivo: &IMMDevice) -> Option<String> {
+    unsafe {
+        let propiedades = dispositivo.OpenPropertyStore(STGM_READ).ok()?;
+        let valor = propiedades.GetValue(&PKEY_Device_FriendlyName).ok()?;
+        let texto = PropVariantToStringAlloc(&valor).ok()?;
+        let nombre = tomar_texto(texto);
+        (!nombre.trim().is_empty()).then_some(nombre)
+    }
+}
+
+/// El nombre de un proceso para mostrar («Cyberpunk 2077», «Google Chrome»), por su número.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn nombre_de_proceso(pid: u32) -> Option<String> {
+    let ruta = ruta_del_proceso(pid)?;
+    Some(descripcion(&ruta).unwrap_or_else(|| nombre_de_archivo(&ruta)))
 }
 
 /// Copia un texto que Windows armó con CoTaskMemAlloc y lo libera.

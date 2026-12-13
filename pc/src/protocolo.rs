@@ -9,12 +9,17 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::discord::EstadoDiscord;
+use crate::medios::InfoMedios;
+use crate::rendimiento::Rendimiento;
 
 /// Puerto TCP donde escucha la PC.
 pub const PUERTO: u16 = 47800;
 
 /// El `id` que usa el celu para el volumen general de la PC.
 pub const ID_GENERAL: &str = "general";
+
+/// El `id` del micrófono predeterminado de la PC.
+pub const ID_MICROFONO: &str = "microfono";
 
 /// Volumen (0 a 1) y silencio de algo.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -33,10 +38,22 @@ pub struct App {
     pub silencio: bool,
 }
 
+/// Un dispositivo por donde sale el sonido (parlantes, auriculares).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SalidaAudio {
+    pub id: String,
+    pub nombre: String,
+    /// La que Windows usa ahora.
+    pub activa: bool,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Estado {
     /// `None` si la PC no tiene por dónde sacar sonido (por ejemplo, sin parlantes).
     pub general: Option<Control>,
+    /// `None` si no hay micrófono.
+    pub microfono: Option<Control>,
+    pub salidas: Vec<SalidaAudio>,
     pub apps: Vec<App>,
 }
 
@@ -44,6 +61,7 @@ pub struct Estado {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Niveles {
     pub general: f32,
+    pub microfono: f32,
     pub apps: BTreeMap<String, f32>,
 }
 
@@ -81,6 +99,14 @@ pub enum DelCelu {
         valor: bool,
     },
     DiscordReintentar,
+    /// Usar esta salida de audio como la predeterminada.
+    Salida {
+        id: String,
+    },
+    /// «play_pausa», «siguiente» o «anterior».
+    Medios {
+        accion: String,
+    },
 }
 
 /// Lo que manda la PC.
@@ -115,6 +141,12 @@ pub enum DeLaPc<'a> {
     Hablando {
         ids: &'a [String],
     },
+    /// Lo que está sonando (música o video); `null` si nada.
+    Medios {
+        info: Option<&'a InfoMedios>,
+    },
+    /// CPU, RAM, GPU y FPS.
+    Rendimiento(&'a Rendimiento),
 }
 
 impl DeLaPc<'_> {
@@ -194,6 +226,18 @@ mod pruebas {
             leer(r#"{"tipo":"discord_reintentar"}"#),
             Some(DelCelu::DiscordReintentar)
         );
+        assert_eq!(
+            leer(r#"{"tipo":"salida","id":"{0.0.0}"}"#),
+            Some(DelCelu::Salida {
+                id: "{0.0.0}".into()
+            })
+        );
+        assert_eq!(
+            leer(r#"{"tipo":"medios","accion":"siguiente"}"#),
+            Some(DelCelu::Medios {
+                accion: "siguiente".into()
+            })
+        );
         assert_eq!(leer(r#"{"tipo":"cualquiera"}"#), None);
         assert_eq!(leer("no es json"), None);
     }
@@ -205,6 +249,8 @@ mod pruebas {
                 volumen: 0.5,
                 silencio: false,
             }),
+            microfono: None,
+            salidas: vec![],
             apps: vec![App {
                 id: "discord.exe".into(),
                 nombre: "Discord".into(),
