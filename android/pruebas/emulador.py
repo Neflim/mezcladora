@@ -205,7 +205,10 @@ tocar(exigir(a_la_vista("editar"), "el botón para ordenar"))
 tocar(exigir(a_la_vista("ocultar-spotify.exe"), "el botón para ocultar Spotify"))
 tocar(exigir(a_la_vista("editar"), "el botón para terminar de ordenar"))
 exigir(a_la_vista("app-chrome.exe"), "Chrome en la lista")
-exigir(a_la_vista("ocultas"), "el botón de las apps ocultas")
+for _ in range(4):
+    shell("input swipe 540 1700 540 700 200")  # hasta el final de la lista
+time.sleep(1)
+exigir(buscar("ocultas"), "el botón de las apps ocultas")
 exigir(buscar_texto("Ocultas (1)"), "Spotify entre las ocultas")
 if buscar("app-spotify.exe", segundos=1) is not None:
     raise SystemExit("Spotify sigue en la lista")
