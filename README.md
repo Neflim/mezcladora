@@ -21,7 +21,7 @@ Hay dos partes: un programa para la PC (Windows) y una app para el celu (Android
 
 ## Instalar
 
-Todo está en **Releases**, en el release más nuevo.
+Desde **[mezcladora.pages.dev](https://mezcladora.pages.dev)**, o desde **Releases** (el más nuevo).
 
 **En la PC**
 
