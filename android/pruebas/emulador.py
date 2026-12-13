@@ -101,7 +101,10 @@ def a_la_vista(id_):
 def exigir(nodo, que):
     if nodo is None:
         captura("falla")
-        print(shell("uiautomator dump /dev/tty")[:4000])
+        for n in nodos():
+            datos = [n.get("resource-id"), n.get("content-desc"), n.get("text")]
+            if any(datos):
+                print(" | ".join(d or "-" for d in datos), n.get("bounds"))
         raise SystemExit(f"No apareció: {que}")
     return nodo
 
