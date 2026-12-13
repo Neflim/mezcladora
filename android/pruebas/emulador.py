@@ -91,7 +91,7 @@ def a_la_vista(id_):
     alto = int(re.findall(r"(\d+)x(\d+)", shell("wm size"))[-1][1])
     for _ in range(10):
         for n in nodos():
-            if n.get("resource-id") == id_ and 250 < centro_y(n) < alto - 450:
+            if n.get("resource-id") == id_ and 150 < centro_y(n) < alto - 450:
                 return n
         shell(f"input swipe 540 {alto * 2 // 3} 540 {alto // 3} 400")
         time.sleep(1)
