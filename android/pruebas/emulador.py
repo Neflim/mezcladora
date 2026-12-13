@@ -183,8 +183,12 @@ shell("input keyevent 66")  # Enter: guarda
 boton = buscar("guardar-escena", segundos=2)
 if boton is not None:
     tocar(boton)
+exigir(a_la_vista("escena-0"), "la escena guardada")
+# La escena guardó el micrófono apagado: se prende y, al aplicarla, se tiene que volver a apagar.
+tocar(exigir(a_la_vista("silencio-microfono"), "el botón del micrófono"))
+exigir(buscar(descripcion="Silenciar Micrófono"), "el micrófono prendido")
 tocar(exigir(a_la_vista("escena-0"), "la escena guardada"))
-exigir(buscar_texto("✓ Juego"), "la escena aplicada")
+exigir(buscar(descripcion="Activar el sonido de Micrófono"), "el micrófono apagado por la escena")
 captura("9-escena")
 
 print("9. Rendimiento: FPS, placa de video, CPU y RAM")
