@@ -17,6 +17,28 @@ data class App(val id: String, val nombre: String, val volumen: Float, val silen
 
 data class Estado(val pc: String, val general: Control?, val apps: List<App>)
 
+/** Una persona del canal de voz de Discord. `volumen` va de 0 a 200, como en Discord. */
+data class PersonaDiscord(
+    val id: String,
+    val nombre: String,
+    val avatar: String?,
+    val volumen: Int,
+    val silencio: Boolean,
+)
+
+/**
+ * Cómo está la conexión con Discord. `situacion` es una de: sin_configurar, cerrado,
+ * autorizando, sin_canal, conectado, error.
+ */
+data class EstadoDiscord(
+    val situacion: String,
+    val mensaje: String,
+    val canal: String?,
+    val personas: List<PersonaDiscord>,
+) {
+    val conectado get() = situacion == "conectado"
+}
+
 /** Lo que manda la PC. */
 sealed interface DeLaPc {
     data class PedirCodigo(val pc: String) : DeLaPc
@@ -26,6 +48,8 @@ sealed interface DeLaPc {
     data class EstadoNuevo(val estado: Estado) : DeLaPc
     data class Niveles(val general: Float, val apps: Map<String, Float>) : DeLaPc
     data class Icono(val id: String, val png: String) : DeLaPc
+    data class Discord(val estado: EstadoDiscord) : DeLaPc
+    data class Hablando(val ids: Set<String>) : DeLaPc
 }
 
 /** Lee un mensaje de la PC. Los que no se entienden se ignoran (`null`). */
@@ -54,6 +78,25 @@ fun leerMensaje(linea: String): DeLaPc? = try {
             DeLaPc.Niveles(j.optDouble("general", 0.0).toFloat(), mapa)
         }
         "icono" -> DeLaPc.Icono(j.getString("id"), j.getString("png"))
+        "discord" -> {
+            val lista = j.optJSONArray("personas")
+            val personas = (0 until (lista?.length() ?: 0)).map { i ->
+                val p = lista!!.getJSONObject(i)
+                PersonaDiscord(
+                    p.getString("id"),
+                    p.getString("nombre"),
+                    if (p.isNull("avatar")) null else p.optString("avatar").ifBlank { null },
+                    p.getInt("volumen"),
+                    p.getBoolean("silencio"),
+                )
+            }
+            val canal = if (j.isNull("canal")) null else j.optString("canal").ifBlank { null }
+            DeLaPc.Discord(EstadoDiscord(j.getString("situacion"), j.optString("mensaje"), canal, personas))
+        }
+        "hablando" -> {
+            val ids = j.optJSONArray("ids")
+            DeLaPc.Hablando((0 until (ids?.length() ?: 0)).map { ids!!.getString(it) }.toSet())
+        }
         else -> null
     }
 } catch (e: JSONException) {
@@ -77,6 +120,15 @@ object Mensajes {
 
     fun silencio(id: String, valor: Boolean): String =
         JSONObject().put("tipo", "silencio").put("id", id).put("valor", valor).toString()
+
+    /** `valor` de 0 a 200. */
+    fun discordVolumen(id: String, valor: Int): String =
+        JSONObject().put("tipo", "discord_volumen").put("id", id).put("valor", valor.coerceIn(0, 200)).toString()
+
+    fun discordSilencio(id: String, valor: Boolean): String =
+        JSONObject().put("tipo", "discord_silencio").put("id", id).put("valor", valor).toString()
+
+    fun discordReintentar(): String = JSONObject().put("tipo", "discord_reintentar").toString()
 }
 
 /** «192.168.0.10» o «192.168.0.10:47800» → host y puerto. `null` si no se entiende. */

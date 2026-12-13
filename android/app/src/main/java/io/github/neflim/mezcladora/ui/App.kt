@@ -19,6 +19,7 @@ fun App(vm: MezcladoraViewModel) {
     BackHandler(enabled = vm.pantalla == Pantalla.Codigo || vm.pantalla == Pantalla.Conectando) {
         vm.buscar()
     }
+    BackHandler(enabled = vm.pantalla == Pantalla.Discord) { vm.cerrarDiscord() }
 
     Surface(
         Modifier.fillMaxSize().semantics { testTagsAsResourceId = true },
@@ -31,6 +32,7 @@ fun App(vm: MezcladoraViewModel) {
                 Pantalla.Conectando -> PantallaConectando(vm)
                 Pantalla.Codigo -> PantallaCodigo(vm)
                 Pantalla.Mezcla -> PantallaMezcla(vm)
+                Pantalla.Discord -> PantallaDiscord(vm)
             }
         }
     }

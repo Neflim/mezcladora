@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prueba la app entera en un emulador contra el programa de la PC (con audio de mentira).
+"""Prueba la app entera en un emulador contra el programa de la PC (con audio y Discord de mentira).
 
 Uso: emulador.py <apk> <carpeta-de-capturas> <log-del-programa-de-la-pc>. Lo corre GitHub Actions.
 El emulador ve a la máquina que lo corre en 10.0.2.2.
@@ -112,13 +112,24 @@ tocar(exigir(buscar("silencio-discord.exe"), "el botón de silencio de Discord")
 exigir(buscar(descripcion="Activar el sonido de Discord"), "Discord en silencio")
 captura("4-silencio")
 
-print("5. Cerrar y volver a abrir: entra sin pedir código")
+print("5. Discord: ver a cada persona del canal y silenciar a una")
+tocar(exigir(buscar("discord"), "la tarjeta de Discord"))
+exigir(buscar("persona-2"), "Anita en el canal de Discord")
+exigir(buscar("persona-3"), "beto en el canal de Discord")
+captura("5-discord")
+tocar(exigir(buscar("silencio-discord-2"), "el botón de silencio de Anita"))
+exigir(buscar(descripcion="Activar el sonido de Anita"), "Anita en silencio")
+captura("6-discord-silencio")
+shell("input keyevent 4")  # Atrás: vuelve a la mezcladora
+exigir(buscar("app-discord.exe"), "la mezcladora después de Discord")
+
+print("6. Cerrar y volver a abrir: entra sin pedir código")
 shell("input keyevent 3")  # Inicio
 time.sleep(2)
 shell(f"am start -W -n {ACTIVIDAD}")
 exigir(buscar("app-discord.exe"), "la mezcladora al volver")
 if buscar("codigo", segundos=1) is not None:
     raise SystemExit("Volvió a pedir el código")
-captura("5-vuelta")
+captura("7-vuelta")
 
 print("Todo bien.")

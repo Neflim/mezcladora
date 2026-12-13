@@ -65,6 +65,10 @@ fun PantallaMezcla(vm: MezcladoraViewModel) {
                 )
             }
         }
+        // Discord aparece solo si se configuró en la PC (conectar-discord.cmd).
+        vm.discord?.takeIf { it.situacion != "sin_configurar" }?.let { d ->
+            item { TarjetaDiscord(vm, d) }
+        }
         if (estado.apps.isEmpty()) {
             item { Nota("Ninguna app está usando el sonido ahora.", Modifier.fillMaxWidth(), centrada = true) }
         }

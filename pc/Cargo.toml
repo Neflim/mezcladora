@@ -1,6 +1,6 @@
 [package]
 name = "mezcladora"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Controlá desde el celu el volumen de cada app de la PC"
 
@@ -12,6 +12,8 @@ mdns-sd = "0.22"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
+# Para canjear la autorización de Discord. En Windows usa la seguridad del sistema (SChannel).
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
 
 # `chequeo_windows` sirve solo para revisar el código de Windows desde Linux (ver README).
 [target.'cfg(any(windows, chequeo_windows))'.dependencies]
@@ -24,7 +26,9 @@ windows = { version = "0.101", features = [
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    "Win32_System_IO",
     "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
     "Win32_Security",
     "Win32_System_Registry",
     "Win32_System_Threading",

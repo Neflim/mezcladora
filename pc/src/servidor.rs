@@ -14,6 +14,7 @@ use tokio::sync::watch;
 use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::audio::{Cambio, Comando};
+use crate::discord::{ComandoDiscord, EstadoDiscord};
 use crate::emparejar::{Emparejados, INTENTOS, codigo_nuevo, limpiar_nombre};
 use crate::protocolo::{self, DeLaPc, DelCelu, Estado, Niveles};
 
@@ -29,6 +30,9 @@ pub struct Servidor {
     pub niveles: watch::Receiver<Arc<Niveles>>,
     pub iconos: Arc<Mutex<HashMap<String, Arc<str>>>>,
     pub comandos: Sender<Comando>,
+    pub discord: watch::Receiver<Arc<EstadoDiscord>>,
+    pub hablando: watch::Receiver<Arc<Vec<String>>>,
+    pub comandos_discord: Sender<ComandoDiscord>,
     pub clientes: Arc<AtomicUsize>,
     pub emparejados: Arc<Mutex<Emparejados>>,
     pub avisos: Box<dyn Avisos>,
@@ -198,10 +202,17 @@ async fn sesion(lector: BufReader<OwnedReadHalf>, mut escritura: OwnedWriteHalf,
     let _contado = Contado(s.clientes.clone());
 
     // Leer va aparte: así no se pierde media línea cuando hay que mandar algo.
-    let mut leyendo = tokio::spawn(leer_comandos(lector, s.comandos.clone()));
+    let mut leyendo = tokio::spawn(leer_comandos(
+        lector,
+        s.comandos.clone(),
+        s.comandos_discord.clone(),
+    ));
     let mut estado = s.estado.clone();
     let mut niveles = s.niveles.clone();
+    let mut discord = s.discord.clone();
+    let mut hablando = s.hablando.clone();
     estado.mark_changed();
+    discord.mark_changed();
     let mut iconos_enviados: HashSet<String> = HashSet::new();
 
     'sesion: loop {
@@ -240,25 +251,63 @@ async fn sesion(lector: BufReader<OwnedReadHalf>, mut escritura: OwnedWriteHalf,
                     break;
                 }
             }
+            cambio = discord.changed() => {
+                if cambio.is_err() {
+                    break;
+                }
+                let actual = discord.borrow_and_update().clone();
+                if !enviar(&mut escritura, DeLaPc::Discord(&actual)).await {
+                    break;
+                }
+            }
+            cambio = hablando.changed() => {
+                if cambio.is_err() {
+                    break;
+                }
+                let actual = hablando.borrow_and_update().clone();
+                if !enviar(&mut escritura, DeLaPc::Hablando { ids: &actual }).await {
+                    break;
+                }
+            }
         }
     }
     leyendo.abort();
 }
 
-async fn leer_comandos(mut lector: BufReader<OwnedReadHalf>, comandos: Sender<Comando>) {
+async fn leer_comandos(
+    mut lector: BufReader<OwnedReadHalf>,
+    comandos: Sender<Comando>,
+    comandos_discord: Sender<ComandoDiscord>,
+) {
     while let Some(linea) = leer_linea(&mut lector).await {
-        let comando = match protocolo::leer(&linea) {
-            Some(DelCelu::Volumen { id, valor }) => Comando::Cambiar {
-                id,
-                cambio: Cambio::Volumen(valor),
-            },
-            Some(DelCelu::Silencio { id, valor }) => Comando::Cambiar {
-                id,
-                cambio: Cambio::Silencio(valor),
-            },
-            _ => continue,
+        let enviado = match protocolo::leer(&linea) {
+            Some(DelCelu::Volumen { id, valor }) => comandos
+                .send(Comando::Cambiar {
+                    id,
+                    cambio: Cambio::Volumen(valor),
+                })
+                .is_ok(),
+            Some(DelCelu::Silencio { id, valor }) => comandos
+                .send(Comando::Cambiar {
+                    id,
+                    cambio: Cambio::Silencio(valor),
+                })
+                .is_ok(),
+            Some(DelCelu::DiscordVolumen { id, valor }) => comandos_discord
+                .send(ComandoDiscord::Volumen {
+                    id,
+                    valor: valor.round() as u32,
+                })
+                .is_ok(),
+            Some(DelCelu::DiscordSilencio { id, valor }) => comandos_discord
+                .send(ComandoDiscord::Silencio { id, valor })
+                .is_ok(),
+            Some(DelCelu::DiscordReintentar) => {
+                comandos_discord.send(ComandoDiscord::Reintentar).is_ok()
+            }
+            _ => true,
         };
-        if comandos.send(comando).is_err() {
+        if !enviado {
             return;
         }
     }

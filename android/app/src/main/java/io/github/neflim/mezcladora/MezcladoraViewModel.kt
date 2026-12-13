@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import io.github.neflim.mezcladora.nucleo.DeLaPc
 import io.github.neflim.mezcladora.nucleo.Estado
+import io.github.neflim.mezcladora.nucleo.EstadoDiscord
 import io.github.neflim.mezcladora.nucleo.ID_GENERAL
 import io.github.neflim.mezcladora.nucleo.Mensajes
 import io.github.neflim.mezcladora.nucleo.PUERTO
@@ -25,9 +26,11 @@ import io.github.neflim.mezcladora.nucleo.leerDireccion
 import io.github.neflim.mezcladora.red.Buscador
 import io.github.neflim.mezcladora.red.Conexion
 import io.github.neflim.mezcladora.red.Pc
+import java.net.URL
 import java.util.UUID
+import kotlin.concurrent.thread
 
-enum class Pantalla { Buscar, Conectando, Codigo, Mezcla }
+enum class Pantalla { Buscar, Conectando, Codigo, Mezcla, Discord }
 
 class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     private val preferencias = app.getSharedPreferences("mezcladora", Context.MODE_PRIVATE)
@@ -58,6 +61,18 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
         private set
     val iconos = mutableStateMapOf<String, ImageBitmap>()
 
+    /** `null` hasta que la PC diga cómo está Discord. */
+    var discord by mutableStateOf<EstadoDiscord?>(null)
+        private set
+
+    /** Ids de las personas de Discord que están hablando. */
+    var hablando by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    /** Fotos de perfil de Discord, por id de persona. */
+    val avatares = mutableStateMapOf<String, ImageBitmap>()
+    private val avataresPedidos = mutableSetOf<String>()
+
     /** Mientras se arrastra un deslizador se muestra esto y no lo que diga la PC, que llega un poco atrasado. */
     val arrastrando = mutableStateMapOf<String, Float>()
     var reconectando by mutableStateOf(false)
@@ -72,8 +87,8 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     private var visible = false
     private var intentos = 0
 
-    /** Volúmenes por mandar: se juntan para no mandar uno por cada píxel que se mueve el dedo. */
-    private val pendientes = mutableMapOf<String, Float>()
+    /** Mensajes de volumen por mandar, por clave: se juntan para no mandar uno por cada píxel que se mueve el dedo. */
+    private val pendientes = mutableMapOf<String, String>()
     private val soltados = mutableMapOf<String, Int>()
 
     // ---- Ciclo de vida ----
@@ -147,7 +162,7 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     private fun conectar(destino: Pc) {
         cerrarConexion()
         pc = destino
-        if (pantalla != Pantalla.Mezcla) pantalla = Pantalla.Conectando
+        if (pantalla != Pantalla.Mezcla && pantalla != Pantalla.Discord) pantalla = Pantalla.Conectando
         lateinit var nueva: Conexion
         nueva = Conexion(
             destino.host,
@@ -185,7 +200,7 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
             is DeLaPc.Rechazado -> irABuscar(mensaje.motivo)
             is DeLaPc.EstadoNuevo -> {
                 estado = mensaje.estado
-                pantalla = Pantalla.Mezcla
+                if (pantalla != Pantalla.Discord) pantalla = Pantalla.Mezcla
                 reconectando = false
                 intentos = 0
                 aviso = null
@@ -201,6 +216,12 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
                 niveles = mensaje.apps
             }
             is DeLaPc.Icono -> decodificar(mensaje.png)?.let { iconos[mensaje.id] = it }
+            is DeLaPc.Discord -> {
+                discord = mensaje.estado
+                if (!mensaje.estado.conectado) hablando = emptySet()
+                mensaje.estado.personas.forEach { p -> p.avatar?.let { pedirAvatar(p.id, it) } }
+            }
+            is DeLaPc.Hablando -> hablando = mensaje.ids
         }
     }
 
@@ -220,7 +241,7 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
             )
             return
         }
-        reconectando = pantalla == Pantalla.Mezcla
+        reconectando = pantalla == Pantalla.Mezcla || pantalla == Pantalla.Discord
         // Mientras tanto se busca por si la PC cambió de IP.
         buscador.empezar()
         principal.postDelayed({ if (visible && conexion == null) conectar(pc ?: destino) }, 1500L * intentos)
@@ -246,29 +267,42 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Volumen ----
 
-    fun mover(id: String, valor: Float) {
-        arrastrando[id] = valor
-        soltados.remove(id)
+    fun mover(id: String, valor: Float) = programar(id, valor, Mensajes.volumen(id, valor))
+
+    fun soltar(id: String) = soltarClave(id)
+
+    /** Lo que se muestra mientras se arrastra el volumen de una persona de Discord (0 a 2). */
+    fun claveDiscord(id: String) = "discord:$id"
+
+    /** `valor` de 0 a 2 (0 a 200%). */
+    fun moverDiscord(id: String, valor: Float) =
+        programar(claveDiscord(id), valor, Mensajes.discordVolumen(id, Math.round(valor * 100)))
+
+    fun soltarDiscord(id: String) = soltarClave(claveDiscord(id))
+
+    private fun programar(clave: String, valor: Float, mensaje: String) {
+        arrastrando[clave] = valor
+        soltados.remove(clave)
         val habiaPendientes = pendientes.isNotEmpty()
-        pendientes[id] = valor
+        pendientes[clave] = mensaje
         if (!habiaPendientes) principal.postDelayed({ enviarPendientes() }, CADA_ENVIO)
     }
 
-    fun soltar(id: String) {
+    private fun soltarClave(clave: String) {
         enviarPendientes()
         // Se sigue mostrando el valor elegido un ratito, hasta que la PC confirme.
-        val vuelta = (soltados[id] ?: 0) + 1
-        soltados[id] = vuelta
+        val vuelta = (soltados[clave] ?: 0) + 1
+        soltados[clave] = vuelta
         principal.postDelayed({
-            if (soltados[id] == vuelta) {
-                soltados.remove(id)
-                arrastrando.remove(id)
+            if (soltados[clave] == vuelta) {
+                soltados.remove(clave)
+                arrastrando.remove(clave)
             }
         }, 800)
     }
 
     private fun enviarPendientes() {
-        for ((id, valor) in pendientes) conexion?.enviar(Mensajes.volumen(id, valor))
+        for (mensaje in pendientes.values) conexion?.enviar(mensaje)
         pendientes.clear()
     }
 
@@ -276,10 +310,47 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
         conexion?.enviar(Mensajes.silencio(id, silencio))
     }
 
+    // ---- Discord ----
+
+    fun abrirDiscord() {
+        if (discord != null) pantalla = Pantalla.Discord
+    }
+
+    fun cerrarDiscord() {
+        if (pantalla == Pantalla.Discord) pantalla = Pantalla.Mezcla
+    }
+
+    fun silenciarDiscord(id: String, silencio: Boolean) {
+        conexion?.enviar(Mensajes.discordSilencio(id, silencio))
+    }
+
+    fun reintentarDiscord() {
+        conexion?.enviar(Mensajes.discordReintentar())
+    }
+
+    /** Baja la foto de perfil desde Discord (por internet), una sola vez por persona. */
+    private fun pedirAvatar(id: String, direccion: String) {
+        if (!avataresPedidos.add(id)) return
+        thread(name = "mezcladora-avatar", isDaemon = true) {
+            val imagen = try {
+                val conexionWeb = URL(direccion).openConnection().apply {
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                }
+                conexionWeb.getInputStream().use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
+            } catch (e: Exception) {
+                null
+            }
+            principal.post {
+                if (imagen != null) avatares[id] = imagen else avataresPedidos.remove(id)
+            }
+        }
+    }
+
     /** Los botones de volumen del celu manejan el volumen general de la PC. */
     fun cambiarGeneral(paso: Float): Boolean {
         val general = estado?.general ?: return false
-        if (pantalla != Pantalla.Mezcla) return false
+        if (pantalla != Pantalla.Mezcla && pantalla != Pantalla.Discord) return false
         val actual = arrastrando[ID_GENERAL] ?: general.volumen
         val nuevo = (actual + paso).coerceIn(0f, 1f)
         mover(ID_GENERAL, nuevo)

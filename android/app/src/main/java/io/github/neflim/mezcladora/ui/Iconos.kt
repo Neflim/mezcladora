@@ -42,6 +42,15 @@ object Iconos {
         "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16",
         "M8 16H3v5",
     )
+    val Personas = icono(
+        "personas",
+        "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2",
+        "M5 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0",
+        "M22 21v-2a4 4 0 0 0-3-3.87",
+        "M16 3.13a4 4 0 0 1 0 7.75",
+    )
+    val Anterior = icono("anterior", "m15 18-6-6 6-6")
+    val Siguiente = icono("siguiente", "m9 18 6-6-6-6")
     val Wifi = icono(
         "wifi",
         "M12 20h.01",

@@ -3,6 +3,7 @@
 
 mod anuncio;
 mod audio;
+mod discord;
 mod emparejar;
 mod protocolo;
 mod servidor;
@@ -75,6 +76,18 @@ fn arrancar() -> anyhow::Result<()> {
             }
         })?;
 
+    let (discord_tx, discord_rx) = watch::channel(Arc::new(discord::EstadoDiscord::default()));
+    let (hablando_tx, hablando_rx) = watch::channel(Arc::new(Vec::new()));
+    let (comandos_discord_tx, comandos_discord_rx) = std::sync::mpsc::channel();
+    let salidas_discord = discord::Salidas {
+        estado: discord_tx,
+        hablando: hablando_tx,
+    };
+    let carpeta_discord = carpeta.clone();
+    std::thread::Builder::new()
+        .name("discord".into())
+        .spawn(move || discord::correr(carpeta_discord, comandos_discord_rx, salidas_discord))?;
+
     let emparejados = Arc::new(Mutex::new(Emparejados::cargar(&carpeta)));
     let servidor = Arc::new(Servidor {
         pc: pc.clone(),
@@ -82,6 +95,9 @@ fn arrancar() -> anyhow::Result<()> {
         niveles: niveles_rx,
         iconos,
         comandos: comandos_tx,
+        discord: discord_rx,
+        hablando: hablando_rx,
+        comandos_discord: comandos_discord_tx,
         clientes,
         emparejados: emparejados.clone(),
         avisos: crear_avisos(),

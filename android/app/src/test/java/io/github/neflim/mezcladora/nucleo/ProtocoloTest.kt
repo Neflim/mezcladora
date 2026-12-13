@@ -67,6 +67,33 @@ class ProtocoloTest {
     }
 
     @Test
+    fun leeDiscord() {
+        val linea = """{"tipo":"discord","situacion":"conectado","mensaje":"","canal":"General","personas":[""" +
+            """{"id":"2","nombre":"Anita","avatar":"https://cdn/a.png","volumen":150,"silencio":false},""" +
+            """{"id":"3","nombre":"beto","avatar":null,"volumen":100,"silencio":true}]}"""
+        val e = (leerMensaje(linea) as DeLaPc.Discord).estado
+        assertTrue(e.conectado)
+        assertEquals("General", e.canal)
+        assertEquals(PersonaDiscord("2", "Anita", "https://cdn/a.png", 150, false), e.personas[0])
+        assertNull(e.personas[1].avatar)
+
+        val sinCanal = leerMensaje("""{"tipo":"discord","situacion":"sin_canal","mensaje":"Entrá","canal":null,"personas":[]}""")
+        assertEquals(EstadoDiscord("sin_canal", "Entrá", null, emptyList()), (sinCanal as DeLaPc.Discord).estado)
+
+        assertEquals(DeLaPc.Hablando(setOf("2")), leerMensaje("""{"tipo":"hablando","ids":["2"]}"""))
+        assertEquals(DeLaPc.Hablando(emptySet()), leerMensaje("""{"tipo":"hablando","ids":[]}"""))
+    }
+
+    @Test
+    fun armaLosMensajesDeDiscord() {
+        val v = JSONObject(Mensajes.discordVolumen("2", 250))
+        assertEquals("discord_volumen", v.getString("tipo"))
+        assertEquals(200, v.getInt("valor"))
+        assertTrue(JSONObject(Mensajes.discordSilencio("2", true)).getBoolean("valor"))
+        assertEquals("discord_reintentar", JSONObject(Mensajes.discordReintentar()).getString("tipo"))
+    }
+
+    @Test
     fun leeDirecciones() {
         assertEquals("192.168.0.10" to PUERTO, leerDireccion(" 192.168.0.10 "))
         assertEquals("192.168.0.10" to 5000, leerDireccion("192.168.0.10:5000"))

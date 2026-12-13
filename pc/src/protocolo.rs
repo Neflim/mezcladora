@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::discord::EstadoDiscord;
+
 /// Puerto TCP donde escucha la PC.
 pub const PUERTO: u16 = 47800;
 
@@ -69,6 +71,16 @@ pub enum DelCelu {
         id: String,
         valor: bool,
     },
+    /// Volumen de una persona de Discord, de 0 a 200.
+    DiscordVolumen {
+        id: String,
+        valor: f32,
+    },
+    DiscordSilencio {
+        id: String,
+        valor: bool,
+    },
+    DiscordReintentar,
 }
 
 /// Lo que manda la PC.
@@ -97,6 +109,12 @@ pub enum DeLaPc<'a> {
         id: &'a str,
         png: &'a str,
     },
+    /// El canal de voz de Discord y quién está.
+    Discord(&'a EstadoDiscord),
+    /// Las personas de Discord que están hablando ahora.
+    Hablando {
+        ids: &'a [String],
+    },
 }
 
 impl DeLaPc<'_> {
@@ -116,6 +134,11 @@ pub fn leer(linea: &str) -> Option<DelCelu> {
         DelCelu::Volumen { id, valor } => DelCelu::Volumen {
             id,
             valor: valor.clamp(0.0, 1.0),
+        },
+        DelCelu::DiscordVolumen { valor, .. } if !valor.is_finite() => return None,
+        DelCelu::DiscordVolumen { id, valor } => DelCelu::DiscordVolumen {
+            id,
+            valor: valor.clamp(0.0, 200.0),
         },
         otro => otro,
     })
@@ -160,6 +183,17 @@ mod pruebas {
                 valor: true
             })
         );
+        assert_eq!(
+            leer(r#"{"tipo":"discord_volumen","id":"42","valor":250}"#),
+            Some(DelCelu::DiscordVolumen {
+                id: "42".into(),
+                valor: 200.0
+            })
+        );
+        assert_eq!(
+            leer(r#"{"tipo":"discord_reintentar"}"#),
+            Some(DelCelu::DiscordReintentar)
+        );
         assert_eq!(leer(r#"{"tipo":"cualquiera"}"#), None);
         assert_eq!(leer("no es json"), None);
     }
@@ -199,6 +233,16 @@ mod pruebas {
             serde_json::from_str(&DeLaPc::Niveles(&niveles).linea()).unwrap();
         assert_eq!(json["tipo"], "niveles");
         assert_eq!(json["apps"]["chrome.exe"], 0.125);
+
+        let discord = EstadoDiscord::con(crate::discord::Situacion::SinCanal, "Entrá a un canal");
+        let json: serde_json::Value =
+            serde_json::from_str(&DeLaPc::Discord(&discord).linea()).unwrap();
+        assert_eq!(json["tipo"], "discord");
+        assert_eq!(json["situacion"], "sin_canal");
+        let ids = vec!["7".to_string()];
+        let json: serde_json::Value =
+            serde_json::from_str(&DeLaPc::Hablando { ids: &ids }.linea()).unwrap();
+        assert_eq!(json["ids"][0], "7");
 
         let json: serde_json::Value =
             serde_json::from_str(&DeLaPc::CodigoIncorrecto { quedan: 2 }.linea()).unwrap();

@@ -16,6 +16,8 @@
 - Cada una tiene su volumen y su botón de silencio, igual que el mezclador de Windows.
 - Arriba está el volumen general. Con la app abierta, **los botones de volumen del celu**
   manejan el de la PC.
+- **Discord:** ves a cada persona del canal de voz en el que estás, con su volumen (0 a 200%),
+  su botón de silencio y una marca cuando habla. Cambia solo lo que escuchás vos.
 
 Hay dos partes: un programa para la PC (Windows) y una app para el celu (Android).
 
@@ -46,6 +48,25 @@ No abre ninguna ventana: queda como un ícono al lado del reloj y arranca solo c
 2. En la PC aparece un cartel con un código de 4 números. Escribilo en el celu.
 
 Listo: las próximas veces entra directo.
+
+## Discord
+
+Para ver a cada persona del canal de voz hace falta, una sola vez:
+
+1. Bajar la carpeta [`herramientas`](herramientas) y abrir **`conectar-discord.cmd`** con doble clic.
+   Te guía para crear una «aplicación» de Discord (gratis, en el portal de desarrolladores) y guarda
+   su ID y su clave **solo en tu PC**, en `%APPDATA%\mezcladora\discord.json`.
+2. Tener abierto **Discord de escritorio** (el del navegador no sirve).
+3. La primera vez, aceptar en Discord el cartel que pide permiso para la Mezcladora.
+
+Después, en el celu aparece la tarjeta **Discord · cada persona**.
+
+- Funciona cuando estás en un canal de voz.
+- Cambia solo lo que escuchás vos, igual que el volumen de cada persona en Discord.
+- Mientras la Mezcladora esté conectada, otra app que también maneje el audio de Discord
+  (por ejemplo, un Stream Deck) no puede hacerlo al mismo tiempo.
+- Una app de Discord sin aprobar solo funciona para quienes estén en su lista de **App Testers**
+  (hasta 50). Si Discord no te deja conectar, agregate ahí.
 
 ## El ícono de la PC
 
@@ -105,6 +126,9 @@ Cloudflare Pages.
 | Carpeta | Qué hay |
 |---|---|
 | `pc/` | El programa de la PC, en Rust: lee y cambia el audio de Windows (WASAPI), atiende al celu y pone el ícono en la bandeja |
+| `pc/src/discord/` | La conexión con Discord de escritorio (RPC por la tubería local `discord-ipc`) |
+| `pc/pruebas/discord_falso.py` | Un Discord de mentira para las pruebas |
+| `herramientas/` | `conectar-discord.cmd`, para configurar Discord |
 | `android/` | La app del celu, en Kotlin con Jetpack Compose |
 | `android/pruebas/emulador.py` | Prueba la app en un emulador contra el programa de la PC |
 
@@ -114,7 +138,9 @@ está explicado en `pc/src/protocolo.rs` y copiado en
 La PC se anuncia en el Wi-Fi por mDNS (`_mezcladora._tcp`).
 
 **Probar sin Windows:** en Linux, `cargo run` dentro de `pc/` arranca el programa con audio de
-mentira (Discord, Chrome y Spotify) y muestra el código de emparejamiento en la consola.
+mentira (Discord, Chrome y Spotify) y muestra el código de emparejamiento en la consola. Para
+probar Discord, corré `pruebas/discord_falso.py` y poné un `discord.json` con
+`"api": "http://127.0.0.1:47900"` (así lo hace `.github/workflows/release.yml`).
 
 **Compilar:** `cargo build --release` en `pc/` (en Windows), y la carpeta `android` se abre con
 Android Studio o con `./gradlew assembleDebug`.
@@ -127,8 +153,7 @@ exigir pedir el permiso de red local (`ACCESS_LOCAL_NETWORK`) para hablar con la
 
 ## Lo que viene
 
-1. Discord: el volumen de cada persona del canal de voz.
-2. Chrome: el volumen de cada pestaña que suena.
+- Chrome: el volumen de cada pestaña que suena.
 
 ## Créditos
 

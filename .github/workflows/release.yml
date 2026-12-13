@@ -102,12 +102,18 @@ jobs:
           path: apk
 
       # En Linux el programa usa audio de mentira (Discord, Chrome, Spotify) y
-      # escribe el código de emparejamiento en el log.
+      # escribe el código de emparejamiento en el log. Discord también es de mentira
+      # (pc/pruebas/discord_falso.py): un canal «General» con Anita y beto.
       - name: Arrancar la PC de prueba
         run: |
           cd pc && cargo build --locked
-          XDG_DATA_HOME="$RUNNER_TEMP/datos" nohup ./target/debug/mezcladora > "$RUNNER_TEMP/pc.log" 2>&1 &
-          sleep 2 && cat "$RUNNER_TEMP/pc.log"
+          export XDG_DATA_HOME="$RUNNER_TEMP/datos" XDG_RUNTIME_DIR="$RUNNER_TEMP/discord"
+          mkdir -p "$XDG_DATA_HOME/mezcladora" "$XDG_RUNTIME_DIR"
+          echo '{"client_id":"123","client_secret":"secreto","api":"http://127.0.0.1:47900"}' > "$XDG_DATA_HOME/mezcladora/discord.json"
+          nohup python3 -u pruebas/discord_falso.py "$XDG_RUNTIME_DIR" > "$RUNNER_TEMP/discord.log" 2>&1 &
+          sleep 1
+          nohup ./target/debug/mezcladora > "$RUNNER_TEMP/pc.log" 2>&1 &
+          sleep 2 && cat "$RUNNER_TEMP/pc.log" "$RUNNER_TEMP/discord.log"
 
       - name: Habilitar KVM
         run: |
@@ -125,7 +131,7 @@ jobs:
           script: python3 android/pruebas/emulador.py apk/mezcladora.apk capturas "$RUNNER_TEMP/pc.log"
 
       - if: always()
-        run: cat "$RUNNER_TEMP/pc.log"
+        run: cat "$RUNNER_TEMP/pc.log" "$RUNNER_TEMP/discord.log"
 
       - uses: actions/upload-artifact@v4
         if: always()
