@@ -7,11 +7,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::Graphics::Gdi::{CreateFontW, DeleteObject, HBRUSH, HFONT};
+use windows::Win32::Graphics::Gdi::{
+    CreateFontW, DeleteObject, FONT_CHARSET, FONT_CLIP_PRECISION, FONT_OUTPUT_PRECISION,
+    FONT_QUALITY, HBRUSH, HFONT,
+};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    COLOR_BTNFACE, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
     GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW, HMENU, IDYES, IsDialogMessageW,
     MB_ICONQUESTION, MB_YESNO, MSG, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW,
     SM_CXSCREEN, SM_CYSCREEN, SW_SHOWNORMAL, SendMessageW, SetForegroundWindow, SetWindowTextW,
@@ -23,13 +26,15 @@ use windows::core::{HSTRING, PCWSTR, s, w};
 use crate::discord::{ComandoDiscord, cuenta};
 use crate::sistema;
 
+const ID_GUARDAR: usize = 1; // IDOK (Enter)
+const ID_CANCELAR: usize = 2; // IDCANCEL (Escape)
 const ID_PORTAL: usize = 101;
 const ID_CLIENT_ID: usize = 102;
 const ID_CLIENT_SECRET: usize = 103;
 const ID_ESTADO: usize = 104;
-const ID_GUARDAR: usize = 105;
 const ID_BORRAR: usize = 106;
-const ID_CANCELAR: usize = 107;
+
+const COLOR_BTNFACE_INDEX: usize = 15;
 
 const WM_SETFONT: u32 = 0x0030;
 const WM_VERIFICACION_LISTA: u32 = WM_APP + 20;
@@ -91,7 +96,7 @@ fn correr_ventana(carpeta: PathBuf, comandos_discord: Sender<ComandoDiscord>) {
         let registro = WNDCLASSW {
             lpfnWndProc: Some(procedimiento),
             hInstance: instancia.into(),
-            hbrBackground: HBRUSH((COLOR_BTNFACE.0 + 1) as *mut _),
+            hbrBackground: HBRUSH((COLOR_BTNFACE_INDEX + 1) as *mut _),
             lpszClassName: clase,
             ..Default::default()
         };
@@ -128,11 +133,11 @@ fn correr_ventana(carpeta: PathBuf, comandos_discord: Sender<ComandoDiscord>) {
             0,
             0,
             0,
-            1, // DEFAULT_CHARSET
-            0, // OUT_DEFAULT_PRECIS
-            0, // CLIP_DEFAULT_PRECIS
-            5, // CLEARTYPE_QUALITY
-            0, // DEFAULT_PITCH | FF_DONTCARE
+            FONT_CHARSET(1),          // DEFAULT_CHARSET
+            FONT_OUTPUT_PRECISION(0), // OUT_DEFAULT_PRECIS
+            FONT_CLIP_PRECISION(0),   // CLIP_DEFAULT_PRECIS
+            FONT_QUALITY(5),          // CLEARTYPE_QUALITY
+            0,                        // DEFAULT_PITCH | FF_DONTCARE
             w!("Segoe UI"),
         );
         let fuente_negrita = CreateFontW(
@@ -144,10 +149,10 @@ fn correr_ventana(carpeta: PathBuf, comandos_discord: Sender<ComandoDiscord>) {
             0,
             0,
             0,
-            1, // DEFAULT_CHARSET
-            0,
-            0,
-            5, // CLEARTYPE_QUALITY
+            FONT_CHARSET(1), // DEFAULT_CHARSET
+            FONT_OUTPUT_PRECISION(0),
+            FONT_CLIP_PRECISION(0),
+            FONT_QUALITY(5), // CLEARTYPE_QUALITY
             0,
             w!("Segoe UI"),
         );
