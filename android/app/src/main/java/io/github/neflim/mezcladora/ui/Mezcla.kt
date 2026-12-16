@@ -110,6 +110,9 @@ fun PantallaMezcla(vm: MezcladoraViewModel) {
 }
 
 private fun LazyListScope.panelControles(vm: MezcladoraViewModel, estado: Estado) {
+    if (vm.actualizacion != null || vm.avisoActualizacion != null) {
+        item(key = "actualizacion") { TarjetaActualizacion(vm) }
+    }
     vm.medios?.let { info -> item(key = "medios") { TarjetaMedios(vm, info) } }
     item(key = "general") {
         val general = estado.general
@@ -197,6 +200,7 @@ private fun LazyListScope.listaApps(
             }
         }
     }
+    item(key = "pie-actualizacion") { PieActualizacion(vm) }
 }
 
 @Composable

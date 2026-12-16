@@ -341,4 +341,18 @@ class ProtocoloTest {
             ),
         )
     }
+
+    @Test
+    fun detectaVersionMasNuevaEnActualizador() {
+        assertTrue(esVersionMasNueva("0.5.3", "0.5.2"))
+        assertTrue(esVersionMasNueva("v0.5.10-build.30", "0.5.3"))
+        assertTrue(!esVersionMasNueva("0.5.3", "0.5.3"))
+        assertTrue(!esVersionMasNueva("0.5.2", "0.5.3"))
+
+        val json = """{"android":{"archivo":"descargas/mezcladora.apk","version":"0.6.0","tamano":1300000}}"""
+        val disp = leerActualizacionAndroid(json, "0.5.3-build.22")
+        assertEquals(ActualizacionDisponible("0.6.0", "$URL_PAGINA/descargas/mezcladora.apk"), disp)
+        assertNull(leerActualizacionAndroid(json, "0.6.0"))
+        assertNull(leerActualizacionAndroid("roto", "0.5.3"))
+    }
 }

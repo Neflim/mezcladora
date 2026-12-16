@@ -2,6 +2,18 @@
 
 Qué cambió en cada versión de la Mezcladora. Lo más nuevo va arriba.
 
+## 0.5.3 (15/12/2026)
+
+Actualizaciones en 1 clic desde PC y Android.
+
+- **Auto-actualización en 1 clic en Windows (`pc/src/actualizar.rs`, `bandeja.rs`, `main.rs`, `sistema.rs`)**:
+  - Nueva opción **«Buscar actualizaciones…»** en el menú de la bandeja (cambia automáticamente a **«Actualizar a vX.Y.Z…»** si el chequeo silencioso al arrancar detecta una versión nueva), además de mostrar la versión actual en el título del menú.
+  - Al confirmar, descarga el nuevo `mezcladora.exe` oficial desde GitHub Releases (validando origen, tamaño exacto y encabezado PE `MZ`), reemplaza el ejecutable de forma atómica con rollback ante error, se reinicia solo limpiando el `.viejo` y avisa al terminar.
+- **Botón y aviso de actualización en Android (`Actualizador.kt`, `Piezas.kt`, `Mezcla.kt`, `Conectar.kt`)**:
+  - Pie **«vX.Y.Z · Buscar actualizaciones»** en las pantallas de inicio y mezcladora, más chequeo silencioso al abrir la app que muestra una tarjeta con botón **Descargar** directo al `.apk` nuevo.
+- **Metadatos enriquecidos en `versiones.json` (`.github/scripts/preparar_pagina.py`)**:
+  - Incluye `tag`, `tamano_original` y `url_directa` del release para que el auto-actualizador de PC y Android verifique y baje la versión oficial sin consumir cuota de la API de GitHub.
+
 ## 0.5.2 (15/12/2026)
 
 Correcciones reales reportadas en uso diario y mejoras de rendimiento y apariencia.

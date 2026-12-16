@@ -69,6 +69,9 @@ fun PantallaBuscar(vm: MezcladoraViewModel) {
                 Tarjeta { Nota(texto, color = Ambar) }
             }
         }
+        if (vm.actualizacion != null || vm.avisoActualizacion != null) {
+            item(key = "actualizacion") { TarjetaActualizacion(vm) }
+        }
         item(key = "titulo-wifi") { Titulo("PCs en tu Wi-Fi") }
         if (vm.encontradas.isEmpty()) {
             item(key = "buscando") {
@@ -143,6 +146,7 @@ fun PantallaBuscar(vm: MezcladoraViewModel) {
                 BotonPrincipal("Conectar", vm::conectarDireccion, Modifier.fillMaxWidth(), etiqueta = "conectar")
             }
         }
+        item(key = "pie-actualizacion") { PieActualizacion(vm) }
     }
 }
 

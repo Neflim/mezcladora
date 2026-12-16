@@ -24,6 +24,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
+use crate::actualizar;
 use crate::anuncio;
 use crate::config;
 use crate::discord::{ComandoDiscord, cuenta};
@@ -49,11 +50,13 @@ thread_local! {
 }
 
 const AVISO_ICONO: u32 = WM_APP + 1;
+const WM_ACTUALIZAR_REINICIAR: u32 = WM_APP + 2;
 const MENU_INICIO: usize = 10;
 const MENU_OLVIDAR: usize = 11;
 const MENU_SALIR: usize = 12;
 const MENU_FPS: usize = 13;
 const MENU_DISCORD: usize = 14;
+const MENU_ACTUALIZAR: usize = 15;
 
 /// Muestra el ícono y atiende su menú. Vuelve cuando se elige «Salir».
 pub fn correr(datos: Datos) {
@@ -201,6 +204,16 @@ unsafe extern "system" fn procedimiento(
             }
             LRESULT(0)
         }
+        WM_ACTUALIZAR_REINICIAR => {
+            sacar_icono(ventana);
+            if let Ok(exe) = std::env::current_exe() {
+                let _ = std::process::Command::new(exe).arg("--actualizada").spawn();
+            }
+            unsafe {
+                let _ = DestroyWindow(ventana);
+            }
+            LRESULT(0)
+        }
         WM_DESTROY => {
             sacar_icono(ventana);
             unsafe { PostQuitMessage(0) };
@@ -226,8 +239,15 @@ fn mostrar_menu(ventana: HWND) {
     unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
         let marcado = |si: bool| -> MENU_ITEM_FLAGS { if si { MF_CHECKED } else { MF_UNCHECKED } };
-        let titulo = HSTRING::from(format!("Mezcladora · {ip}"));
+        let titulo = HSTRING::from(format!(
+            "Mezcladora v{} · {ip}",
+            actualizar::VERSION_ACTUAL
+        ));
         let olvidar = HSTRING::from(format!("Olvidar los celus emparejados ({emparejados})"));
+        let texto_actualizar = match actualizar::disponible_en_cache() {
+            Some(nueva) => HSTRING::from(format!("Actualizar a v{}…", nueva.version)),
+            None => HSTRING::from("Buscar actualizaciones…"),
+        };
         let texto_fps = if fps_ok {
             w!("Medición de FPS habilitada")
         } else {
@@ -267,6 +287,7 @@ fn mostrar_menu(ventana: HWND) {
         };
         let _ = AppendMenuW(menu, MF_STRING | habilitado, MENU_OLVIDAR, &olvidar);
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        let _ = AppendMenuW(menu, MF_STRING, MENU_ACTUALIZAR, &texto_actualizar);
         let _ = AppendMenuW(menu, MF_STRING, MENU_SALIR, w!("Salir"));
 
         let mut punto = POINT::default();
@@ -301,6 +322,9 @@ fn mostrar_menu(ventana: HWND) {
             }
             MENU_DISCORD => {
                 discord_ui::abrir(datos.carpeta.clone(), datos.comandos_discord.clone());
+            }
+            MENU_ACTUALIZAR => {
+                actualizar::buscar_interactivo(ventana, WM_ACTUALIZAR_REINICIAR);
             }
             MENU_OLVIDAR => {
                 let pregunta = HSTRING::from(format!(

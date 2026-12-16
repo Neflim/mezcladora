@@ -1,5 +1,7 @@
 package io.github.neflim.mezcladora.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -33,6 +37,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.neflim.mezcladora.MezcladoraViewModel
 
 // Las piezas de Cuentas Claras que usa esta app.
 
@@ -159,5 +164,82 @@ fun BotonIcono(
         contentAlignment = Alignment.Center,
     ) {
         Icon(icono, descripcion, Modifier.size(20.dp), tint = color)
+    }
+}
+
+/** Aviso discreto cuando hay una versión nueva disponible o resultado del chequeo manual. */
+@Composable
+fun TarjetaActualizacion(vm: MezcladoraViewModel) {
+    val nueva = vm.actualizacion
+    val aviso = vm.avisoActualizacion
+    if (nueva != null) {
+        val contexto = LocalContext.current
+        Tarjeta(Modifier.testTag("actualizacion-disponible")) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Apagado),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Iconos.Descargar, null, Modifier.size(18.dp), tint = Verde) }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Nueva versión v${nueva.version}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Nota("Tenés v${vm.versionActual}. Tocá para bajar el APK nuevo.")
+                }
+                BotonPrincipal(
+                    "Descargar",
+                    {
+                        try {
+                            contexto.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(nueva.url)))
+                        } catch (_: Exception) {
+                        }
+                    },
+                    etiqueta = "descargar-actualizacion",
+                )
+            }
+        }
+    } else if (aviso != null) {
+        Tarjeta(Modifier.testTag("aviso-actualizacion")) {
+            Nota(aviso)
+        }
+    }
+}
+
+/** Pie discreto con la versión actual y botón para buscar actualizaciones. */
+@Composable
+fun PieActualizacion(vm: MezcladoraViewModel) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val forma = RoundedCornerShape(12.dp)
+        Row(
+            Modifier
+                .clip(forma)
+                .background(BotonFondo)
+                .border(1.dp, BordeSuave, forma)
+                .clickable(enabled = !vm.buscandoActualizacion, onClick = vm::buscarActualizaciones)
+                .testTag("buscar-actualizacion")
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (vm.buscandoActualizacion) {
+                CircularProgressIndicator(Modifier.size(14.dp), color = Gris, strokeWidth = 2.dp)
+            } else {
+                Icon(Iconos.Descargar, null, Modifier.size(15.dp), tint = if (vm.actualizacion != null) Verde else Gris)
+            }
+            Text(
+                when {
+                    vm.buscandoActualizacion -> "Buscando actualizaciones…"
+                    vm.actualizacion != null -> "Hay actualización · v${vm.actualizacion!!.version}"
+                    else -> "v${vm.versionActual} · Buscar actualizaciones"
+                },
+                color = if (vm.actualizacion != null) Verde else Gris,
+                fontSize = 12.sp,
+                fontWeight = if (vm.actualizacion != null) FontWeight.SemiBold else FontWeight.Normal,
+            )
+        }
     }
 }

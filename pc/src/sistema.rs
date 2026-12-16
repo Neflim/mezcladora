@@ -4,17 +4,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use windows::Win32::Foundation::{
-    ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, GetLastError, LPARAM, WPARAM,
+    CloseHandle, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, GetLastError, LPARAM, WPARAM,
 };
 use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW,
 };
 use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowW, MB_ICONERROR, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MB_TOPMOST,
-    MESSAGEBOX_STYLE, MessageBoxW, PostMessageW, WM_CLOSE,
+    MESSAGEBOX_STYLE, MessageBoxW, PostMessageW, SW_SHOWNORMAL, WM_CLOSE,
 };
-use windows::core::{HSTRING, w};
+use windows::core::{HSTRING, PCWSTR, w};
 
 use crate::servidor::Avisos;
 
@@ -23,13 +24,41 @@ const TITULO_CODIGO: &str = "Mezcladora: emparejar celu";
 static TURNO_CODIGO: AtomicU64 = AtomicU64::new(0);
 
 /// `false` si ya hay otra Mezcladora abierta.
-pub fn instancia_unica() -> bool {
-    unsafe {
-        match CreateMutexW(None, true, w!("Local\\MezcladoraNeflim")) {
-            // El mutex queda abierto hasta que el programa termina, que es lo que se busca.
-            Ok(_) => GetLastError() != ERROR_ALREADY_EXISTS,
-            Err(_) => true,
+/// Si `esperar_cierre` es `true` (tras una auto-actualización), espera unos segundos a que la
+/// versión anterior termine de cerrarse y libere el mutex.
+pub fn instancia_unica(esperar_cierre: bool) -> bool {
+    let intentos = if esperar_cierre { 25 } else { 1 };
+    for i in 0..intentos {
+        unsafe {
+            match CreateMutexW(None, true, w!("Local\\MezcladoraNeflim")) {
+                Ok(handle) => {
+                    if GetLastError() != ERROR_ALREADY_EXISTS {
+                        // El mutex queda abierto hasta que el programa termina, que es lo que se busca.
+                        return true;
+                    }
+                    let _ = CloseHandle(handle);
+                }
+                Err(_) => return true,
+            }
         }
+        if i + 1 < intentos {
+            std::thread::sleep(Duration::from_millis(150));
+        }
+    }
+    false
+}
+
+/// Abre una URL en el navegador predeterminado de Windows.
+pub fn abrir_url(url: &str) {
+    unsafe {
+        let _ = ShellExecuteW(
+            None,
+            w!("open"),
+            &HSTRING::from(url),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
     }
 }
 

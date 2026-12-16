@@ -1,6 +1,7 @@
 // Sin ventana de consola en Windows: el programa vive en la bandeja.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod actualizar;
 mod anuncio;
 mod audio;
 mod discord;
@@ -45,11 +46,16 @@ fn arrancar() -> anyhow::Result<()> {
         std::process::exit(codigo);
     }
 
+    let recien_actualizada = std::env::args().any(|a| a == "--actualizada");
+
     #[cfg(any(windows, chequeo_windows))]
-    if !sistema::instancia_unica() {
+    if !sistema::instancia_unica(recien_actualizada) {
         sistema::mensaje("La Mezcladora ya está abierta: buscá su ícono al lado del reloj.");
         return Ok(());
     }
+
+    #[cfg(any(windows, chequeo_windows))]
+    actualizar::limpiar_restos(recien_actualizada);
 
     #[cfg(any(windows, chequeo_windows))]
     permisos::asegurar_si_es_admin();
@@ -60,9 +66,7 @@ fn arrancar() -> anyhow::Result<()> {
     std::fs::create_dir_all(&carpeta).context("No se pudo crear la carpeta de datos")?;
     let pc = anuncio::nombre_pc();
 
-    let escucha = std::net::TcpListener::bind(("0.0.0.0", PUERTO)).with_context(|| {
-        format!("No se pudo usar el puerto {PUERTO}. ¿Hay otro programa usándolo?")
-    })?;
+    let escucha = abrir_puerto(recien_actualizada)?;
     escucha.set_nonblocking(true)?;
 
     let (estado_tx, estado_rx) = watch::channel(Arc::new(Estado::default()));
@@ -171,6 +175,15 @@ fn arrancar() -> anyhow::Result<()> {
             // Se reescribe siempre por si el .exe cambió de lugar.
             sistema::iniciar_con_windows(true);
         }
+        actualizar::iniciar_chequeo_en_segundo_plano();
+        if recien_actualizada {
+            std::thread::spawn(|| {
+                sistema::mensaje(&format!(
+                    "Mezcladora quedó actualizada a la versión {}.",
+                    actualizar::VERSION_ACTUAL
+                ));
+            });
+        }
         bandeja::correr(bandeja::Datos {
             emparejados,
             revocar: revocar_tx,
@@ -220,6 +233,25 @@ fn crear_avisos() -> Box<dyn servidor::Avisos> {
         fn cerrar_codigo(&self) {}
     }
     Box::new(Consola)
+}
+
+fn abrir_puerto(esperar_cierre: bool) -> anyhow::Result<std::net::TcpListener> {
+    let intentos = if esperar_cierre { 20 } else { 1 };
+    let mut ultimo_error = None;
+    for i in 0..intentos {
+        match std::net::TcpListener::bind(("0.0.0.0", PUERTO)) {
+            Ok(escucha) => return Ok(escucha),
+            Err(e) => {
+                ultimo_error = Some(e);
+                if i + 1 < intentos {
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                }
+            }
+        }
+    }
+    Err(ultimo_error.unwrap()).with_context(|| {
+        format!("No se pudo usar el puerto {PUERTO}. ¿Hay otro programa usándolo?")
+    })
 }
 
 fn mostrar_error(texto: &str) {

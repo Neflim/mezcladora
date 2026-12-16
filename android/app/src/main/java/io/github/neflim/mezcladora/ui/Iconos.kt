@@ -140,4 +140,10 @@ object Iconos {
         "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z",
         "M12 18h.01",
     )
+    val Descargar = icono(
+        "descargar",
+        "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4",
+        "M7 10l5 5 5-5",
+        "M12 15V3",
+    )
 }

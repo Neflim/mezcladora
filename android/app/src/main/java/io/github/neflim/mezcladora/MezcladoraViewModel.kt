@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
+import io.github.neflim.mezcladora.nucleo.ActualizacionDisponible
 import io.github.neflim.mezcladora.nucleo.DeLaPc
 import io.github.neflim.mezcladora.nucleo.Escena
 import io.github.neflim.mezcladora.nucleo.Escenas
@@ -27,7 +28,9 @@ import io.github.neflim.mezcladora.nucleo.PcGuardada
 import io.github.neflim.mezcladora.nucleo.PcsGuardadas
 import io.github.neflim.mezcladora.nucleo.Rendimiento
 import io.github.neflim.mezcladora.nucleo.TokensPc
+import io.github.neflim.mezcladora.nucleo.consultarActualizacion
 import io.github.neflim.mezcladora.nucleo.leerDireccion
+import io.github.neflim.mezcladora.nucleo.versionCorta
 import io.github.neflim.mezcladora.red.Buscador
 import io.github.neflim.mezcladora.red.Conexion
 import io.github.neflim.mezcladora.red.Pc
@@ -71,6 +74,20 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var temaClaro by mutableStateOf(preferencias.getBoolean("tema_claro", false))
         private set
+    val versionActual: String = try {
+        @Suppress("DEPRECATION")
+        versionCorta(app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "0.0.0")
+    } catch (_: Exception) {
+        "0.0.0"
+    }
+    var actualizacion by mutableStateOf<ActualizacionDisponible?>(null)
+        private set
+    var buscandoActualizacion by mutableStateOf(false)
+        private set
+    var avisoActualizacion by mutableStateOf<String?>(null)
+        private set
+    private var chequeoActualizacionHecho = false
+    private var avisoActualizacionTurno = 0
     private var tokenActivo: String? = null
     var estado by mutableStateOf<Estado?>(null)
         private set
@@ -153,6 +170,10 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
 
     fun alMostrar() {
         visible = true
+        if (!chequeoActualizacionHecho) {
+            chequeoActualizacionHecho = true
+            revisarActualizacion(silencioso = true)
+        }
         val guardada = pc
         if (guardada == null) {
             buscar()
@@ -531,6 +552,42 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     fun alternarTemaClaro() {
         temaClaro = !temaClaro
         preferencias.edit().putBoolean("tema_claro", temaClaro).apply()
+    }
+
+    fun buscarActualizaciones() {
+        if (buscandoActualizacion) return
+        revisarActualizacion(silencioso = false)
+    }
+
+    private fun revisarActualizacion(silencioso: Boolean) {
+        if (!silencioso) {
+            buscandoActualizacion = true
+            avisoActualizacion = null
+        }
+        ejecutarTrabajo {
+            val resultado = consultarActualizacion(versionActual)
+            principal.post {
+                buscandoActualizacion = false
+                resultado.onSuccess { nueva ->
+                    actualizacion = nueva
+                    if (!silencioso && nueva == null) {
+                        mostrarAvisoActualizacion("Ya tenés la última versión (v$versionActual).")
+                    }
+                }.onFailure {
+                    if (!silencioso) {
+                        mostrarAvisoActualizacion("No se pudo revisar actualizaciones. Fijate tu conexión.")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun mostrarAvisoActualizacion(texto: String) {
+        val turno = ++avisoActualizacionTurno
+        avisoActualizacion = texto
+        principal.postDelayed({
+            if (avisoActualizacionTurno == turno) avisoActualizacion = null
+        }, 4500)
     }
 
     fun abrirRendimiento() {
