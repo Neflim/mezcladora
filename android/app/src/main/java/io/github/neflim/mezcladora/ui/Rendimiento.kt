@@ -37,6 +37,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -324,7 +325,7 @@ private fun TarjetaProcesos(r: Rendimiento) {
                         fontSize = 12.sp,
                         fontWeight = if (!porRam || p.cpu >= 40f) FontWeight.SemiBold else FontWeight.Normal,
                         textAlign = TextAlign.End,
-                        fontFeatureSettings = "tnum",
+                        style = TextStyle(fontFeatureSettings = "tnum"),
                     )
                     Text(
                         memoriaCorta(p.ram),
@@ -337,7 +338,7 @@ private fun TarjetaProcesos(r: Rendimiento) {
                         fontSize = 12.sp,
                         fontWeight = if (porRam || fraccionRam >= 0.45f) FontWeight.SemiBold else FontWeight.Normal,
                         textAlign = TextAlign.End,
-                        fontFeatureSettings = "tnum",
+                        style = TextStyle(fontFeatureSettings = "tnum"),
                     )
                 }
             }
