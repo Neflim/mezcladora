@@ -167,6 +167,12 @@ class ProtocoloTest {
         val g = (leerMensaje(gpuSinVentilador) as DeLaPc.RendimientoNuevo).rendimiento.gpu!!
         assertNull(g.potencia)
         assertNull(g.ventilador)
+
+        val gpuSinOpcionales = """{"tipo":"rendimiento","cpu":1,"ram_usada":1,"ram_total":2,"gpu":{"nombre":"x",""" +
+            """"uso":1,"temperatura":40,"vram_usada":1,"vram_total":2},"fps":null,"fps_estado":"midiendo"}"""
+        val g2 = (leerMensaje(gpuSinOpcionales) as DeLaPc.RendimientoNuevo).rendimiento.gpu!!
+        assertNull(g2.potencia)
+        assertNull(g2.ventilador)
     }
 
     @Test

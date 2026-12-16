@@ -25,13 +25,16 @@ import io.github.neflim.mezcladora.nucleo.Mensajes
 import io.github.neflim.mezcladora.nucleo.PUERTO
 import io.github.neflim.mezcladora.nucleo.Rendimiento
 import io.github.neflim.mezcladora.nucleo.leerDireccion
-import io.github.neflim.mezcladora.red.nombreDelCelu
 import io.github.neflim.mezcladora.red.Buscador
 import io.github.neflim.mezcladora.red.Conexion
 import io.github.neflim.mezcladora.red.Pc
+import io.github.neflim.mezcladora.red.nombreDelCelu
+import io.github.neflim.mezcladora.widget.WidgetMezcladora
 import java.net.URL
 import java.util.UUID
-import kotlin.concurrent.thread
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import kotlin.math.roundToInt
 
 enum class Pantalla { Buscar, Conectando, Codigo, Mezcla, Discord, Rendimiento }
 
@@ -40,6 +43,10 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Todo lo que llega de la red se pasa a este hilo antes de tocar la pantalla. */
     private val principal = Handler(Looper.getMainLooper())
+    /** Decodificación de íconos, tapas y descarga de avatares fuera del hilo principal. */
+    private val trabajos = Executors.newFixedThreadPool(2) { tarea ->
+        Thread(tarea, "mezcladora-imagenes").apply { isDaemon = true }
+    }
     private val buscador = Buscador(app) { encontrada -> principal.post { alEncontrar(encontrada) } }
 
     /** Identificador fijo de este celu, para que la PC lo reconozca. */
@@ -74,7 +81,7 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Fotos de perfil de Discord, por id de persona. */
     val avatares = mutableStateMapOf<String, ImageBitmap>()
-    private val avataresPedidos = mutableSetOf<String>()
+    private val avataresPedidos = mutableMapOf<String, String>()
 
     /** Lo que suena en la PC, o `null` si nada. */
     var medios by mutableStateOf<InfoMedios?>(null)
@@ -106,6 +113,7 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     /** La escena recién aplicada, para marcarla un ratito. */
     var escenaAplicada by mutableStateOf<String?>(null)
         private set
+    private var escenaAplicadaTurno = 0
 
     /** Mientras se arrastra un deslizador se muestra esto y no lo que diga la PC, que llega un poco atrasado. */
     val arrastrando = mutableStateMapOf<String, Float>()
@@ -122,6 +130,7 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     /** Ya dentro de la mezcladora (con cualquiera de sus pantallas). */
     private val adentro get() = pantalla == Pantalla.Mezcla || pantalla == Pantalla.Discord ||
         pantalla == Pantalla.Rendimiento
+    val manejaVolumen get() = adentro && estado?.general != null
     private var visible = false
     private var intentos = 0
 
@@ -155,19 +164,38 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        principal.removeCallbacksAndMessages(null)
         buscador.parar()
         cerrarConexion()
+        trabajos.shutdownNow()
     }
 
     // ---- Buscar y conectar ----
 
-    fun buscar() {
-        cerrarConexion()
+    private fun limpiarEstadoSesion() {
+        estado = null
+        nivelGeneral = 0f
+        nivelMicrofono = 0f
+        niveles = emptyMap()
+        iconos.clear()
+        discord = null
+        hablando = emptySet()
         medios = null
         tapa = null
         tapaRecibida = null
         rendimiento = null
+        editando = false
+        nombreEscena = null
+        escenaAplicada = null
+        pendientes.clear()
+        soltados.clear()
+        arrastrando.clear()
         reconectando = false
+    }
+
+    fun buscar() {
+        cerrarConexion()
+        limpiarEstadoSesion()
         pantalla = Pantalla.Buscar
         buscador.empezar()
     }
@@ -263,11 +291,26 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
                 val nueva = mensaje.info?.tapa
                 if (nueva != tapaRecibida) {
                     tapaRecibida = nueva
-                    tapa = nueva?.let(::decodificar)
+                    if (nueva == null) {
+                        tapa = null
+                    } else {
+                        ejecutarTrabajo {
+                            val imagen = decodificar(nueva, maxLado = 200)
+                            principal.post { if (tapaRecibida == nueva) tapa = imagen }
+                        }
+                    }
                 }
             }
             is DeLaPc.RendimientoNuevo -> rendimiento = mensaje.rendimiento
-            is DeLaPc.Icono -> decodificar(mensaje.png)?.let { iconos[mensaje.id] = it }
+            is DeLaPc.Icono -> {
+                val actual = conexion
+                ejecutarTrabajo {
+                    val imagen = decodificar(mensaje.png)
+                    if (imagen != null) {
+                        principal.post { if (conexion === actual) iconos[mensaje.id] = imagen }
+                    }
+                }
+            }
             is DeLaPc.Discord -> {
                 discord = mensaje.estado
                 if (!mensaje.estado.conectado) hablando = emptySet()
@@ -301,8 +344,8 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun irABuscar(motivo: String) {
         cerrarConexion()
+        limpiarEstadoSesion()
         aviso = motivo
-        reconectando = false
         pantalla = Pantalla.Buscar
         buscador.empezar()
     }
@@ -383,10 +426,12 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
         conexion?.enviar(Mensajes.discordReintentar())
     }
 
-    /** Baja la foto de perfil desde Discord (por internet), una sola vez por persona. */
+    /** Baja la foto de perfil desde Discord (por internet), una sola vez por persona y URL. */
     private fun pedirAvatar(id: String, direccion: String) {
-        if (!avataresPedidos.add(id)) return
-        thread(name = "mezcladora-avatar", isDaemon = true) {
+        if (!direccion.startsWith("https://")) return
+        if (avataresPedidos[id] == direccion) return
+        avataresPedidos[id] = direccion
+        ejecutarTrabajo {
             val imagen = try {
                 val conexionWeb = URL(direccion).openConnection().apply {
                     connectTimeout = 5000
@@ -397,6 +442,7 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
                 null
             }
             principal.post {
+                if (avataresPedidos[id] != direccion) return@post
                 if (imagen != null) avatares[id] = imagen else avataresPedidos.remove(id)
             }
         }
@@ -407,7 +453,7 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
         val general = estado?.general ?: return false
         if (!adentro) return false
         val actual = arrastrando[ID_GENERAL] ?: general.volumen
-        val nuevo = (actual + paso).coerceIn(0f, 1f)
+        val nuevo = (((actual + paso) * 100).roundToInt() / 100f).coerceIn(0f, 1f)
         mover(ID_GENERAL, nuevo)
         soltar(ID_GENERAL)
         if (general.silencio && paso > 0) silenciar(ID_GENERAL, false)
@@ -482,10 +528,11 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             // Se espera a que Windows cambie de salida antes de tocar los volúmenes.
             enviar.enviar(salida)
-            principal.postDelayed({ volumenes.forEach { conexion?.enviar(it) } }, 600)
+            principal.postDelayed({ if (conexion === enviar) volumenes.forEach(enviar::enviar) }, 600)
         }
+        val turno = ++escenaAplicadaTurno
         escenaAplicada = escena.nombre
-        principal.postDelayed({ if (escenaAplicada == escena.nombre) escenaAplicada = null }, 2500)
+        principal.postDelayed({ if (escenaAplicadaTurno == turno) escenaAplicada = null }, 2500)
     }
 
     private fun guardarEscenas() {
@@ -501,16 +548,37 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun guardarPc(p: Pc) {
+        val nombreAnterior = preferencias.getString("pc_nombre", null)
         preferencias.edit()
             .putString("pc_host", p.host)
             .putString("pc_nombre", p.nombre)
             .putInt("pc_puerto", p.puerto)
             .apply()
+        if (nombreAnterior != p.nombre) WidgetMezcladora.actualizar(getApplication())
     }
 
-    private fun decodificar(png: String): ImageBitmap? = try {
-        val bytes = Base64.decode(png, Base64.DEFAULT)
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    private fun ejecutarTrabajo(tarea: () -> Unit) {
+        if (trabajos.isShutdown) return
+        try {
+            trabajos.execute(tarea)
+        } catch (_: RejectedExecutionException) {
+            // El ViewModel se estaba cerrando.
+        }
+    }
+
+    private fun decodificar(base64: String, maxLado: Int = 0): ImageBitmap? = try {
+        val bytes = Base64.decode(base64, Base64.DEFAULT)
+        val opciones = BitmapFactory.Options()
+        if (maxLado > 0) {
+            opciones.inJustDecodeBounds = true
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opciones)
+            var muestra = 1
+            val mayor = maxOf(opciones.outWidth, opciones.outHeight)
+            while (mayor / (muestra * 2) >= maxLado) muestra *= 2
+            opciones.inJustDecodeBounds = false
+            opciones.inSampleSize = muestra
+        }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opciones)?.asImageBitmap()
     } catch (e: IllegalArgumentException) {
         null
     }

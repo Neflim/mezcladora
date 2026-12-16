@@ -11,6 +11,9 @@ pub const CIERRE: u32 = 2;
 pub const PING: u32 = 3;
 pub const PONG: u32 = 4;
 
+/// Ningún mensaje válido de Discord RPC pasa de esto.
+const TRAMA_MAXIMA: usize = 2 * 1024 * 1024;
+
 /// Un mensaje con su encabezado, listo para mandar.
 pub fn trama(opcode: u32, mensaje: &Value) -> Vec<u8> {
     let json = mensaje.to_string();
@@ -22,18 +25,25 @@ pub fn trama(opcode: u32, mensaje: &Value) -> Vec<u8> {
 }
 
 /// Saca del buffer el primer mensaje completo, si ya llegó entero.
-pub fn sacar_trama(buffer: &mut Vec<u8>) -> Option<(u32, Value)> {
+/// Devuelve `Err(())` si el encabezado declara un tamaño inválido.
+pub fn sacar_trama(buffer: &mut Vec<u8>) -> Result<Option<(u32, Value)>, ()> {
     if buffer.len() < 8 {
-        return None;
+        return Ok(None);
     }
     let opcode = u32::from_le_bytes(buffer[0..4].try_into().unwrap());
     let largo = u32::from_le_bytes(buffer[4..8].try_into().unwrap()) as usize;
-    if buffer.len() < 8 + largo {
-        return None;
+    if largo > TRAMA_MAXIMA {
+        return Err(());
     }
-    let mensaje = serde_json::from_slice(&buffer[8..8 + largo]).unwrap_or(Value::Null);
-    buffer.drain(..8 + largo);
-    Some((opcode, mensaje))
+    let Some(total) = 8usize.checked_add(largo) else {
+        return Err(());
+    };
+    if buffer.len() < total {
+        return Ok(None);
+    }
+    let mensaje = serde_json::from_slice(&buffer[8..total]).unwrap_or(Value::Null);
+    buffer.drain(..total);
+    Ok(Some((opcode, mensaje)))
 }
 
 #[cfg(any(windows, chequeo_windows))]
@@ -173,12 +183,20 @@ mod pruebas {
         let mut b = buffer;
         assert_eq!(
             sacar_trama(&mut b),
-            None,
+            Ok(None),
             "todavía no llegó el encabezado entero"
         );
         b.extend(mitad);
-        assert_eq!(sacar_trama(&mut b), Some((TRAMA, json!({ "cmd": "X" }))));
-        assert_eq!(sacar_trama(&mut b), Some((PING, json!({}))));
+        assert_eq!(
+            sacar_trama(&mut b),
+            Ok(Some((TRAMA, json!({ "cmd": "X" }))))
+        );
+        assert_eq!(sacar_trama(&mut b), Ok(Some((PING, json!({})))));
         assert!(b.is_empty());
+
+        let mut gigante = Vec::new();
+        gigante.extend_from_slice(&TRAMA.to_le_bytes());
+        gigante.extend_from_slice(&(u32::MAX).to_le_bytes());
+        assert_eq!(sacar_trama(&mut gigante), Err(()));
     }
 }

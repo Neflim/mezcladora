@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,10 +19,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -187,15 +188,30 @@ private fun TarjetaGpu(gpu: Gpu) {
 
 @Composable
 private fun Medida(nombre: String, valor: String, fraccion: Float, color: Color = Blanco) {
-    val ancho by animateFloatAsState(fraccion.coerceIn(0f, 1f), tween(400), label = nombre)
+    val ancho = animateFloatAsState(fraccion.coerceIn(0f, 1f), tween(400), label = nombre)
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row {
             Text(nombre, Modifier.weight(1f), color = Gris, fontSize = 13.sp)
             Text(valor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color(0xFF1C1C1C))) {
-            Box(Modifier.fillMaxWidth(ancho).fillMaxHeight().clip(CircleShape).background(color))
-        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(CircleShape)
+                .drawBehind {
+                    drawRect(Color(0xFF1C1C1C))
+                    val f = ancho.value
+                    if (f > 0f) {
+                        val radio = size.height / 2f
+                        drawRoundRect(
+                            color = color,
+                            size = Size(size.width * f, size.height),
+                            cornerRadius = CornerRadius(radio, radio),
+                        )
+                    }
+                },
+        )
     }
 }
 

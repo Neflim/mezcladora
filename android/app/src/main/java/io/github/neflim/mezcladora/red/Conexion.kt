@@ -22,7 +22,7 @@ class Conexion(
     /** `error` es `null` si la cerró esta app. */
     private val alCerrar: (error: String?) -> Unit,
 ) {
-    private val salida = LinkedBlockingQueue<String>()
+    private val salida = LinkedBlockingQueue<Any>()
     private val cerradaPorMi = AtomicBoolean(false)
     private val terminada = AtomicBoolean(false)
 
@@ -47,17 +47,25 @@ class Conexion(
         try {
             val s = Socket()
             socket = s
-            if (cerradaPorMi.get()) return
+            if (cerradaPorMi.get()) {
+                s.close()
+                return
+            }
             s.tcpNoDelay = true
             s.connect(InetSocketAddress(host, puerto), ESPERA_CONECTAR)
+            s.soTimeout = ESPERA_CONECTAR
             thread(name = "mezcladora-escritura", isDaemon = true) { escribir(s) }
             val lector = s.getInputStream().bufferedReader(Charsets.UTF_8)
             while (!terminada.get()) {
                 val linea = lector.readLine() ?: break
                 val mensaje = leerMensaje(linea) ?: continue
                 // Mientras se empareja la PC no manda nada; después manda niveles
-                // varias veces por segundo, así que un silencio largo es una PC colgada.
-                if (mensaje is DeLaPc.EstadoNuevo && s.soTimeout == 0) s.soTimeout = ESPERA_SILENCIO
+                // periódicamente, así que un silencio largo es una PC colgada.
+                when (mensaje) {
+                    is DeLaPc.PedirCodigo -> s.soTimeout = 0
+                    is DeLaPc.EstadoNuevo -> if (s.soTimeout != ESPERA_SILENCIO) s.soTimeout = ESPERA_SILENCIO
+                    else -> Unit
+                }
                 alRecibir(mensaje)
             }
             terminar("Se cortó la conexión con la PC")
@@ -75,12 +83,17 @@ class Conexion(
             val escritor = s.getOutputStream().bufferedWriter(Charsets.UTF_8)
             while (!terminada.get()) {
                 val mensaje = salida.poll(500, TimeUnit.MILLISECONDS) ?: continue
-                escritor.write(mensaje)
+                if (mensaje === FIN) break
+                escritor.write(mensaje as String)
                 escritor.write("\n")
                 // Si hay más esperando, se mandan juntos.
                 while (true) {
                     val otro = salida.poll() ?: break
-                    escritor.write(otro)
+                    if (otro === FIN) {
+                        escritor.flush()
+                        return
+                    }
+                    escritor.write(otro as String)
                     escritor.write("\n")
                 }
                 escritor.flush()
@@ -92,6 +105,7 @@ class Conexion(
 
     private fun terminar(error: String?) {
         if (terminada.getAndSet(true)) return
+        salida.offer(FIN)
         try {
             socket?.close()
         } catch (e: IOException) {
@@ -101,6 +115,7 @@ class Conexion(
     }
 
     private companion object {
+        val FIN = Any()
         const val ESPERA_CONECTAR = 4000
         const val ESPERA_SILENCIO = 6000
     }

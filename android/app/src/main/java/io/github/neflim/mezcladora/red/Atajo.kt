@@ -12,6 +12,7 @@ import io.github.neflim.mezcladora.nucleo.leerMensaje
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
 
 /** «Pixel de Josué»: el nombre que muestra la PC en su lista de celus. */
 fun nombreDelCelu(context: Context): String =
@@ -53,9 +54,20 @@ fun hacerAtajo(context: Context, accion: String): String {
             }
             if (estado == null) return "La PC no respondió"
             val (mensajes, texto) = Atajos.resolver(accion, estado)
-            mensajes.forEach(::enviar)
-            // Un momento para que la PC lea todo antes de cortar.
-            Thread.sleep(200)
+            if (mensajes.isNotEmpty()) {
+                mensajes.forEach(::enviar)
+                // Esperamos la confirmación del cambio (o un corte breve) antes de cerrar el socket.
+                s.soTimeout = ESPERA_CONFIRMAR
+                val finConfirmacion = System.currentTimeMillis() + ESPERA_CONFIRMAR
+                try {
+                    while (System.currentTimeMillis() < finConfirmacion) {
+                        val linea = lector.readLine() ?: break
+                        if (leerMensaje(linea) is DeLaPc.EstadoNuevo) break
+                    }
+                } catch (_: SocketTimeoutException) {
+                    // La PC igual recibió el comando.
+                }
+            }
             texto
         }
     } catch (e: IOException) {
@@ -66,3 +78,4 @@ fun hacerAtajo(context: Context, accion: String): String {
 }
 
 private const val ESPERA = 3000
+private const val ESPERA_CONFIRMAR = 400

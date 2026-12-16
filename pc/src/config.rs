@@ -29,8 +29,8 @@ pub fn cargar(carpeta: &Path) -> Config {
 
 pub fn guardar(carpeta: &Path, config: &Config) -> io::Result<()> {
     fs::create_dir_all(carpeta)?;
-    fs::write(
-        carpeta.join("config.json"),
-        serde_json::to_string_pretty(config)?,
-    )
+    let destino = carpeta.join("config.json");
+    let temporal = destino.with_extension("json.tmp");
+    fs::write(&temporal, serde_json::to_string_pretty(config)?)?;
+    fs::rename(temporal, destino)
 }

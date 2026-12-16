@@ -58,11 +58,28 @@ pub fn olvidar(carpeta: &Path) {
     let _ = fs::remove_file(archivo(carpeta));
 }
 
-/// El token guardado, renovado si vence en menos de un día. `None` si no hay o no se pudo renovar.
+#[derive(Debug)]
+enum ErrorPedido {
+    /// Discord rechazó el token o el código (400/401): no sirve reintentar con lo mismo.
+    Rechazado(String),
+    /// Error de red, corte temporal o falla del servidor: el token guardado todavía puede servir.
+    Transitorio(String),
+}
+
+impl ErrorPedido {
+    fn mensaje(self) -> String {
+        match self {
+            Self::Rechazado(m) | Self::Transitorio(m) => m,
+        }
+    }
+}
+
+/// El token guardado, renovado si vence en menos de un día. `None` si no hay o fue rechazado.
 pub fn guardado(carpeta: &Path, config: &Config) -> Option<String> {
     let texto = fs::read_to_string(archivo(carpeta)).ok()?;
     let token: Token = serde_json::from_str(&texto).ok()?;
-    if token.vence > ahora() + 24 * 3600 {
+    let ya = ahora();
+    if token.vence > ya + 24 * 3600 {
         return Some(token.access_token);
     }
     match pedir(
@@ -74,9 +91,13 @@ pub fn guardado(carpeta: &Path, config: &Config) -> Option<String> {
         ],
     ) {
         Ok(nuevo) => Some(nuevo),
-        Err(_) => {
+        Err(ErrorPedido::Rechazado(_)) => {
             olvidar(carpeta);
             None
+        }
+        Err(ErrorPedido::Transitorio(_)) => {
+            // Si no había internet no borramos el refresh_token; si el access_token sigue vigente, se usa.
+            (token.vence > ya).then_some(token.access_token)
         }
     }
 }
@@ -92,6 +113,7 @@ pub fn canjear(carpeta: &Path, config: &Config, codigo: &str) -> Result<String, 
             ("redirect_uri", &config.redirect_uri),
         ],
     )
+    .map_err(ErrorPedido::mensaje)
 }
 
 /// HTTPS con la seguridad del sistema y sus certificados (en Windows, SChannel y el almacén de
@@ -109,7 +131,11 @@ fn agente() -> ureq::Agent {
         .into()
 }
 
-fn pedir(carpeta: &Path, config: &Config, campos: &[(&str, &str)]) -> Result<String, String> {
+fn pedir(
+    carpeta: &Path,
+    config: &Config,
+    campos: &[(&str, &str)],
+) -> Result<String, ErrorPedido> {
     let agente = agente();
     let mut formulario: Vec<(&str, &str)> = vec![
         ("client_id", config.client_id.as_str()),
@@ -120,26 +146,31 @@ fn pedir(carpeta: &Path, config: &Config, campos: &[(&str, &str)]) -> Result<Str
     let mut respuesta = agente
         .post(format!("{}/oauth2/token", config.api.trim_end_matches('/')))
         .send_form(formulario)
-        .map_err(|e| format!("no se pudo conectar con Discord: {e}"))?;
+        .map_err(|e| ErrorPedido::Transitorio(format!("no se pudo conectar con Discord: {e}")))?;
     let estado = respuesta.status();
     let texto = respuesta
         .body_mut()
         .read_to_string()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| ErrorPedido::Transitorio(e.to_string()))?;
     if !estado.is_success() {
         let detalle: Value = serde_json::from_str(&texto).unwrap_or(Value::Null);
         let motivo = detalle["error_description"]
             .as_str()
             .or(detalle["error"].as_str())
             .unwrap_or("sin detalle");
-        return Err(format!("Discord respondió {} ({motivo})", estado.as_u16()));
+        let mensaje = format!("Discord respondió {} ({motivo})", estado.as_u16());
+        return Err(if matches!(estado.as_u16(), 400 | 401) {
+            ErrorPedido::Rechazado(mensaje)
+        } else {
+            ErrorPedido::Transitorio(mensaje)
+        });
     }
-    let datos: Value =
-        serde_json::from_str(&texto).map_err(|_| "respuesta rara de Discord".to_string())?;
+    let datos: Value = serde_json::from_str(&texto)
+        .map_err(|_| ErrorPedido::Transitorio("respuesta rara de Discord".to_string()))?;
     let token = Token {
         access_token: datos["access_token"]
             .as_str()
-            .ok_or("falta el token")?
+            .ok_or_else(|| ErrorPedido::Transitorio("falta el token".to_string()))?
             .to_string(),
         refresh_token: datos["refresh_token"]
             .as_str()
@@ -148,11 +179,12 @@ fn pedir(carpeta: &Path, config: &Config, campos: &[(&str, &str)]) -> Result<Str
         vence: ahora() + datos["expires_in"].as_u64().unwrap_or(7 * 24 * 3600),
     };
     let _ = fs::create_dir_all(carpeta);
-    fs::write(
-        archivo(carpeta),
-        serde_json::to_string(&token).unwrap_or_default(),
-    )
-    .map_err(|e| format!("no se pudo guardar el token: {e}"))?;
+    let destino = archivo(carpeta);
+    let temporal = destino.with_extension("json.tmp");
+    let contenido = serde_json::to_string(&token).unwrap_or_default();
+    fs::write(&temporal, contenido)
+        .and_then(|()| fs::rename(&temporal, &destino))
+        .map_err(|e| ErrorPedido::Transitorio(format!("no se pudo guardar el token: {e}")))?;
     Ok(token.access_token)
 }
 
@@ -184,6 +216,33 @@ mod pruebas {
         fs::remove_dir_all(carpeta).unwrap();
     }
 
+    #[test]
+    fn no_borra_el_token_si_no_hay_internet() {
+        let carpeta = std::env::temp_dir().join(format!("mezcladora-discord-red-{}", ahora()));
+        fs::create_dir_all(&carpeta).unwrap();
+        let token = Token {
+            access_token: "vigente".into(),
+            refresh_token: "renovar".into(),
+            // Vence en 1 hora (< 24h): intenta renovar, pero sigue vigente si no hay red.
+            vence: ahora() + 3600,
+        };
+        fs::write(archivo(&carpeta), serde_json::to_string(&token).unwrap()).unwrap();
+        let puerto = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let config = Config {
+            client_id: "1".into(),
+            client_secret: "s".into(),
+            redirect_uri: redireccion_por_defecto(),
+            api: format!("http://127.0.0.1:{puerto}"),
+        };
+        assert_eq!(guardado(&carpeta, &config).as_deref(), Some("vigente"));
+        assert!(archivo(&carpeta).exists());
+        fs::remove_dir_all(carpeta).unwrap();
+    }
+
     /// Se conecta de verdad a Discord con un cliente que no existe: si la conexión segura anda,
     /// Discord contesta con un error HTTP (y no hay error de certificados).
     #[test]
@@ -196,7 +255,9 @@ mod pruebas {
             redirect_uri: redireccion_por_defecto(),
             api: api_por_defecto(),
         };
-        let error = pedir(&carpeta, &config, &[("grant_type", "client_credentials")]).unwrap_err();
+        let error = pedir(&carpeta, &config, &[("grant_type", "client_credentials")])
+            .unwrap_err()
+            .mensaje();
         assert!(
             error.starts_with("Discord respondió"),
             "la conexión segura falló: {error}"

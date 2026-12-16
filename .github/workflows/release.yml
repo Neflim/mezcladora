@@ -188,7 +188,7 @@ jobs:
               echo "El APK está firmado con una clave temporal: para pasar a otra versión hay que desinstalar la app antes (y volver a emparejar)."
             fi
           } > notas.md
-          archivos=(archivos/mezcladora.exe archivos/mezcladora.apk herramientas/habilitar-fps.cmd herramientas/habilitar-fps.ps1)
+          archivos=(archivos/mezcladora.exe archivos/mezcladora.apk herramientas/habilitar-fps.cmd herramientas/habilitar-fps.ps1 herramientas/conectar-discord.cmd herramientas/conectar-discord.ps1)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${archivos[@]}" --clobber
           else

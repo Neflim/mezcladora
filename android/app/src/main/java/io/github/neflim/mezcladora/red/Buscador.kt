@@ -67,17 +67,22 @@ class Buscador(contexto: Context, private val alEncontrar: (Pc) -> Unit) {
     @Synchronized
     private fun siguiente() {
         if (resolviendo) return
+        val servicio = nsd ?: return
         val info = pendientes.removeFirstOrNull() ?: return
         resolviendo = true
         @Suppress("DEPRECATION")
-        nsd?.resolveService(info, object : NsdManager.ResolveListener {
-            override fun onResolveFailed(i: NsdServiceInfo, error: Int) = listo()
-            override fun onServiceResolved(i: NsdServiceInfo) {
-                val direccion = direcciones(i).let { lista -> lista.firstOrNull { it is Inet4Address } ?: lista.firstOrNull() }
-                direccion?.hostAddress?.let { alEncontrar(Pc(i.serviceName, it, i.port)) }
-                listo()
-            }
-        })
+        try {
+            servicio.resolveService(info, object : NsdManager.ResolveListener {
+                override fun onResolveFailed(i: NsdServiceInfo, error: Int) = listo()
+                override fun onServiceResolved(i: NsdServiceInfo) {
+                    val direccion = direcciones(i).let { lista -> lista.firstOrNull { it is Inet4Address } ?: lista.firstOrNull() }
+                    direccion?.hostAddress?.let { alEncontrar(Pc(i.serviceName, it, i.port)) }
+                    listo()
+                }
+            })
+        } catch (e: RuntimeException) {
+            listo()
+        }
     }
 
     @Synchronized

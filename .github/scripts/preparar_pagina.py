@@ -35,8 +35,9 @@ def main():
     shutil.rmtree(SALIDA, ignore_errors=True)
     shutil.copytree("pagina", SALIDA)
     DESCARGAS.mkdir()
-    # Vienen del más nuevo al más viejo.
-    releases = json.loads(gh("api", f"repos/{REPO}/releases?per_page=100"))
+    # Vienen del más nuevo al más viejo; paginamos para no perder releases después de 100.
+    paginas = json.loads(gh("api", "--paginate", "--slurp", f"repos/{REPO}/releases?per_page=100"))
+    releases = [r for pagina in paginas for r in pagina]
 
     versiones = {}
     for clave, (original, publicado) in APPS.items():
@@ -45,8 +46,7 @@ def main():
             None,
         )
         if rel is None:
-            print(f"No hay release con {original}", file=sys.stderr)
-            continue
+            sys.exit(f"No hay ningún release publicado con {original}")
         tag = rel["tag_name"]
         gh("release", "download", tag, "--repo", REPO, "--pattern", original, "--dir", "bajado", "--clobber")
         bajado = Path("bajado") / original
@@ -54,9 +54,14 @@ def main():
         if publicado.endswith(".zip"):
             with zipfile.ZipFile(destino, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
                 z.write(bajado, original)
-                # El permiso para medir FPS va junto con el programa de la PC.
+                # Los asistentes para FPS y Discord van junto con el programa de la PC.
                 if clave == "pc":
-                    for extra in ("habilitar-fps.cmd", "habilitar-fps.ps1"):
+                    for extra in (
+                        "habilitar-fps.cmd",
+                        "habilitar-fps.ps1",
+                        "conectar-discord.cmd",
+                        "conectar-discord.ps1",
+                    ):
                         z.write(Path("herramientas") / extra, extra)
         else:
             shutil.copy(bajado, destino)

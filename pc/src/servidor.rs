@@ -10,7 +10,7 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, watch};
 use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::audio::{Cambio, Comando};
@@ -38,24 +38,35 @@ pub struct Servidor {
     pub medios: watch::Receiver<Arc<Option<InfoMedios>>>,
     pub comandos_medios: Sender<AccionMedios>,
     pub rendimiento: watch::Receiver<Arc<Rendimiento>>,
+    pub despertar_rendimiento: Sender<()>,
     pub clientes: Arc<AtomicUsize>,
     pub emparejados: Arc<Mutex<Emparejados>>,
+    pub revocar: watch::Receiver<u64>,
     pub avisos: Box<dyn Avisos>,
     /// Solo un celu a la vez puede estar emparejándose.
     pub emparejando: AtomicBool,
 }
 
 const LARGO_MAXIMO: u64 = 16 * 1024;
+const MAX_CONEXIONES: usize = 32;
 const ESPERA_HOLA: Duration = Duration::from_secs(10);
 const DURACION_CODIGO: Duration = Duration::from_secs(120);
 const ESPERA_ESCRIBIR: Duration = Duration::from_secs(5);
 
 pub async fn correr(escucha: TcpListener, servidor: Arc<Servidor>) {
+    let limite = Arc::new(Semaphore::new(MAX_CONEXIONES));
     loop {
         match escucha.accept().await {
             Ok((conexion, _)) => {
+                let Ok(permiso) = limite.clone().try_acquire_owned() else {
+                    continue;
+                };
                 let _ = conexion.set_nodelay(true);
-                tokio::spawn(atender(conexion, servidor.clone()));
+                let servidor = servidor.clone();
+                tokio::spawn(async move {
+                    let _permiso = permiso;
+                    atender(conexion, servidor).await;
+                });
             }
             // Por ejemplo, sin descriptores libres: se espera un poco y se sigue.
             Err(_) => tokio::time::sleep(Duration::from_millis(200)).await,
@@ -81,9 +92,12 @@ async fn atender(conexion: TcpStream, s: Arc<Servidor>) {
     if equipo.is_empty() || equipo.len() > 100 {
         return;
     }
-    let ya_emparejado = token
-        .as_deref()
-        .is_some_and(|t| s.emparejados.lock().unwrap().valido(&equipo, t));
+    let ya_emparejado = token.as_deref().is_some_and(|t| {
+        s.emparejados
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .valido(&equipo, t)
+    });
     if !ya_emparejado
         && !emparejar(
             &mut lector,
@@ -164,7 +178,11 @@ async fn emparejar(
             continue;
         };
         if escrito.trim() == codigo {
-            let guardado = s.emparejados.lock().unwrap().agregar(equipo, nombre);
+            let guardado = s
+                .emparejados
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .agregar(equipo, nombre);
             return match guardado {
                 Ok(token) => enviar(escritura, DeLaPc::Emparejado { token: &token }).await,
                 Err(_) => {
@@ -205,6 +223,9 @@ impl Drop for Contado {
 async fn sesion(lector: BufReader<OwnedReadHalf>, mut escritura: OwnedWriteHalf, s: Arc<Servidor>) {
     s.clientes.fetch_add(1, Ordering::SeqCst);
     let _contado = Contado(s.clientes.clone());
+    let _ = s.comandos.send(Comando::Despertar);
+    let _ = s.comandos_medios.send(AccionMedios::Despertar);
+    let _ = s.despertar_rendimiento.send(());
 
     // Leer va aparte: así no se pierde media línea cuando hay que mandar algo.
     let mut leyendo = tokio::spawn(leer_comandos(
@@ -219,14 +240,28 @@ async fn sesion(lector: BufReader<OwnedReadHalf>, mut escritura: OwnedWriteHalf,
     let mut hablando = s.hablando.clone();
     let mut medios = s.medios.clone();
     let mut rendimiento = s.rendimiento.clone();
+    let mut revocar = s.revocar.clone();
     estado.mark_changed();
     discord.mark_changed();
+    if !hablando.borrow().is_empty() {
+        hablando.mark_changed();
+    }
     medios.mark_changed();
+    if rendimiento.borrow().ram_total > 0 {
+        rendimiento.mark_changed();
+    }
     let mut iconos_enviados: HashSet<String> = HashSet::new();
 
     'sesion: loop {
         tokio::select! {
             _ = &mut leyendo => break,
+            cambio = revocar.changed() => {
+                if cambio.is_ok() {
+                    let motivo = "Este celu fue olvidado desde la PC. Volvé a emparejarlo.";
+                    let _ = enviar(&mut escritura, DeLaPc::Rechazado { motivo }).await;
+                }
+                break;
+            }
             cambio = estado.changed() => {
                 if cambio.is_err() {
                     break;
@@ -236,7 +271,7 @@ async fn sesion(lector: BufReader<OwnedReadHalf>, mut escritura: OwnedWriteHalf,
                     break;
                 }
                 let nuevos: Vec<(String, Arc<str>)> = {
-                    let iconos = s.iconos.lock().unwrap();
+                    let iconos = s.iconos.lock().unwrap_or_else(|e| e.into_inner());
                     actual
                         .apps
                         .iter()

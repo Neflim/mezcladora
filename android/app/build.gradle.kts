@@ -18,7 +18,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = compilacion
-        versionName = "0.3.0-build.$compilacion"
+        versionName = "0.3.1-build.$compilacion"
     }
 
     signingConfigs {
@@ -36,6 +36,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             // Sin clave propia se firma con una temporal (ver README).
             signingConfig = signingConfigs.findByName("propia") ?: signingConfigs.getByName("debug")

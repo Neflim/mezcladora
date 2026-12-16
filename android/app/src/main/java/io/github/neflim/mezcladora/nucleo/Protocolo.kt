@@ -3,6 +3,7 @@ package io.github.neflim.mezcladora.nucleo
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import kotlin.math.roundToInt
 
 // Los mensajes con la PC: una línea de JSON por mensaje. Es el mismo formato que
 // `pc/src/protocolo.rs`; si se cambia uno, hay que cambiar el otro.
@@ -104,7 +105,8 @@ sealed interface DeLaPc {
 private fun JSONObject.textoONulo(clave: String): String? =
     if (isNull(clave)) null else optString(clave).ifBlank { null }
 
-private fun JSONObject.enteroONulo(clave: String): Int? = if (isNull(clave)) null else optDouble(clave).toInt()
+private fun JSONObject.enteroONulo(clave: String): Int? =
+    if (isNull(clave)) null else optDouble(clave).takeIf { !it.isNaN() }?.roundToInt()
 
 private fun leerControl(j: JSONObject?): Control? =
     j?.let { Control(it.getDouble("volumen").toFloat(), it.getBoolean("silencio")) }
@@ -141,7 +143,7 @@ fun leerMensaje(linea: String): DeLaPc? = try {
         "niveles" -> {
             val apps = j.optJSONObject("apps")
             val mapa = mutableMapOf<String, Float>()
-            apps?.keys()?.forEach { id -> mapa[id] = apps.getDouble(id).toFloat() }
+            apps?.keys()?.forEach { id -> mapa[id] = apps.optDouble(id, 0.0).toFloat() }
             DeLaPc.Niveles(
                 j.optDouble("general", 0.0).toFloat(),
                 mapa,

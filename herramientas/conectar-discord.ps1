@@ -11,7 +11,7 @@ $archivo = Join-Path $carpeta 'discord.json'
 function Salir($texto) {
     Write-Host ''
     Write-Host $texto -ForegroundColor Red
-    Write-Host 'Si no sabés qué hacer, pasale este mensaje a Claude (nunca la clave).'
+    Write-Host 'Nunca compartas tu Client Secret con nadie.'
     exit 1
 }
 
@@ -75,15 +75,17 @@ try {
 # Guardar solo en esta PC (UTF-8 sin BOM, que es lo que lee el programa).
 New-Item -ItemType Directory -Force $carpeta | Out-Null
 $datos = [ordered]@{ client_id = $id; client_secret = $clave; redirect_uri = $redireccion } | ConvertTo-Json
-[IO.File]::WriteAllText($archivo, $datos)
+$temporal = "$archivo.tmp"
+[IO.File]::WriteAllText($temporal, $datos)
+Move-Item -Force $temporal $archivo
 
 Write-Host ''
 Write-Host "Listo: la app de Discord «$nombre» quedó guardada en esta PC." -ForegroundColor Green
 Write-Host "  $archivo"
 Write-Host ''
-Write-Host 'Lo que falta lo hace la próxima versión de la Mezcladora:'
+Write-Host 'Para usarla con la Mezcladora:'
 Write-Host '  - Tené abierto Discord de escritorio (el del navegador no sirve).'
 Write-Host '  - La primera vez, Discord te va a mostrar un cartel para autorizar a la Mezcladora: aceptalo.'
 Write-Host '  - Si Discord dice que no tenés acceso, en el portal entrá a  App Testers  y agregá tu usuario.'
 Write-Host ''
-Write-Host 'Avisale a Claude «listo». No le pases la clave.'
+Write-Host 'Ya podés cerrar esta ventana.'

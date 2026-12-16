@@ -191,6 +191,9 @@ impl Wasapi {
 
     /// Las salidas de audio conectadas, marcando la que se usa ahora.
     fn salidas(&mut self) -> Vec<SalidaAudio> {
+        if self.nombres_salida.len() > 64 {
+            self.nombres_salida.clear();
+        }
         let activa = self.dispositivo.as_ref().map(|d| d.id.clone());
         let Ok(coleccion) = (unsafe {
             self.enumerador
@@ -235,6 +238,9 @@ impl Wasapi {
     }
 
     fn nombre(&mut self, ruta: &str) -> String {
+        if self.nombres.len() > 256 {
+            self.nombres.clear();
+        }
         self.nombres
             .entry(ruta.to_string())
             .or_insert_with(|| descripcion(ruta).unwrap_or_else(|| nombre_de_archivo(ruta)))
@@ -408,8 +414,9 @@ impl Backend for Wasapi {
                 let _ = politica::usar_por_defecto(&configuracion, PCWSTR(id.as_ptr()), rol);
             }
         }
-        // Los cambios que vengan atrás (por ejemplo, de una escena) ya van a la salida nueva.
+        // Los cambios que vengan atrás (por ejemplo, de una escena) ya van a la salida y sesiones nuevas.
         self.refrescar_dispositivo();
+        let _ = self.leer();
     }
 
     fn icono(&mut self, clave: &str) -> Option<Vec<u8>> {

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,10 +28,12 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -59,7 +60,9 @@ import kotlin.math.roundToInt
 @Composable
 fun PantallaMezcla(vm: MezcladoraViewModel) {
     val estado = vm.estado ?: return
-    val (visibles, ocultas) = ordenarApps(estado.apps, vm.favoritas, vm.ocultas)
+    val (visibles, ocultas) = remember(estado.apps, vm.favoritas, vm.ocultas) {
+        ordenarApps(estado.apps, vm.favoritas, vm.ocultas)
+    }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(14.dp),
@@ -78,7 +81,7 @@ fun PantallaMezcla(vm: MezcladoraViewModel) {
                     nombre = "Volumen general",
                     volumen = general.volumen,
                     silencio = general.silencio,
-                    nivel = vm.nivelGeneral,
+                    nivel = { vm.nivelGeneral },
                     icono = { Cuadrito { Icon(Iconos.Sonido, null, Modifier.size(20.dp), tint = Texto) } },
                 ) {
                     if (estado.salidas.size > 1) Salidas(vm, estado.salidas)
@@ -93,7 +96,7 @@ fun PantallaMezcla(vm: MezcladoraViewModel) {
                     nombre = "Micrófono",
                     volumen = microfono.volumen,
                     silencio = microfono.silencio,
-                    nivel = vm.nivelMicrofono,
+                    nivel = { vm.nivelMicrofono },
                     icono = { Cuadrito { Icon(Iconos.Microfono, null, Modifier.size(20.dp), tint = Texto) } },
                     iconoSonido = Iconos.Microfono,
                     iconoSilencio = Iconos.MicrofonoApagado,
@@ -122,7 +125,7 @@ fun PantallaMezcla(vm: MezcladoraViewModel) {
                     nombre = app.nombre,
                     volumen = app.volumen,
                     silencio = app.silencio,
-                    nivel = vm.niveles[app.id] ?: 0f,
+                    nivel = { vm.niveles[app.id] ?: 0f },
                     icono = { IconoApp(vm, app) },
                 )
             }
@@ -194,7 +197,7 @@ private fun Fila(
     nombre: String,
     volumen: Float,
     silencio: Boolean,
-    nivel: Float,
+    nivel: () -> Float,
     icono: @Composable () -> Unit,
     iconoSonido: ImageVector = Iconos.Sonido,
     iconoSilencio: ImageVector = Iconos.Silencio,
@@ -217,7 +220,7 @@ private fun Fila(
                     )
                     if (id in vm.favoritas) Icon(Iconos.Estrella, "Favorita", Modifier.size(12.dp), tint = Ambar)
                 }
-                Medidor(if (silencio) 0f else nivel)
+                Medidor(silencio, nivel)
             }
             Text("${(valor * 100).roundToInt()}%", color = Gris, fontSize = 13.sp)
             BotonIcono(
@@ -466,11 +469,21 @@ private fun ListaEscenas(vm: MezcladoraViewModel) {
     }
 }
 
-/** Una barrita que se mueve con lo que suena ahora. */
+/** Una barrita que se mueve con lo que suena ahora, dibujada sin relayout por cuadro. */
 @Composable
-private fun Medidor(nivel: Float) {
-    val ancho by animateFloatAsState(nivelVisible(nivel), tween(90), label = "nivel")
-    Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color(0xFF1C1C1C))) {
-        Box(Modifier.fillMaxWidth(ancho).fillMaxHeight().background(Verde))
-    }
+private fun Medidor(silencio: Boolean, nivel: () -> Float) {
+    val ancho = animateFloatAsState(if (silencio) 0f else nivelVisible(nivel()), tween(90), label = "nivel")
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(4.dp)
+            .clip(CircleShape)
+            .drawBehind {
+                drawRect(Color(0xFF1C1C1C))
+                val fraccion = ancho.value
+                if (fraccion > 0f) {
+                    drawRect(Verde, size = Size(size.width * fraccion, size.height))
+                }
+            },
+    )
 }

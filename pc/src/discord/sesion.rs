@@ -135,6 +135,10 @@ impl Sesion {
         self.hablando.iter().cloned().collect()
     }
 
+    pub fn en_canal(&self) -> bool {
+        self.situacion == Situacion::Conectado
+    }
+
     pub fn fallar(&mut self, mensaje: &str) {
         self.situacion = Situacion::Error;
         self.mensaje = mensaje.to_string();

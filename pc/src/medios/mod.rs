@@ -9,7 +9,7 @@ mod windows;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tokio::sync::watch;
@@ -30,6 +30,8 @@ pub enum AccionMedios {
     PlayPausa,
     Siguiente,
     Anterior,
+    /// Se conectó un celu: leer enseguida sin esperar al próximo segundo.
+    Despertar,
 }
 
 impl AccionMedios {
@@ -99,17 +101,33 @@ pub fn correr(
         }
     };
     loop {
-        if clientes.load(Ordering::Relaxed) > 0 {
-            let info = fuente.leer();
-            if **salida.borrow() != info {
-                salida.send_replace(Arc::new(info));
+        if clientes.load(Ordering::Relaxed) == 0 {
+            // Sin celus conectados no hace falta despertar el hilo cada segundo.
+            match comandos.recv() {
+                Ok(AccionMedios::Despertar) => continue,
+                Ok(accion) => fuente.hacer(accion),
+                Err(_) => return,
             }
+            continue;
+        }
+        let info = fuente.leer();
+        if **salida.borrow() != info {
+            salida.send_replace(Arc::new(info));
         }
         match comandos.recv_timeout(Duration::from_secs(1)) {
+            Ok(AccionMedios::Despertar) => {}
             Ok(accion) => {
                 fuente.hacer(accion);
-                // La app tarda un ratito en cambiar de canción o de estado.
-                std::thread::sleep(Duration::from_millis(300));
+                // La app tarda un ratito en cambiar de canción o estado; si llegan más toques seguidos, se atienden ya.
+                let hasta = Instant::now() + Duration::from_millis(300);
+                while let Some(falta) = hasta.checked_duration_since(Instant::now()) {
+                    match comandos.recv_timeout(falta) {
+                        Ok(AccionMedios::Despertar) => {}
+                        Ok(otra) => fuente.hacer(otra),
+                        Err(RecvTimeoutError::Timeout) => break,
+                        Err(RecvTimeoutError::Disconnected) => return,
+                    }
+                }
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,

@@ -43,6 +43,17 @@ pub struct Nvml {
     memoria: FnMemoria,
     potencia: Option<FnNumero>,
     ventilador: Option<FnNumero>,
+    cerrar: Option<FnIniciar>,
+}
+
+impl Drop for Nvml {
+    fn drop(&mut self) {
+        if let Some(cerrar) = self.cerrar {
+            unsafe {
+                let _ = cerrar();
+            }
+        }
+    }
 }
 
 impl Nvml {
@@ -61,13 +72,20 @@ impl Nvml {
                 };
             }
             let iniciar = funcion!("nvmlInit_v2", FnIniciar)?;
+            let cerrar = funcion!("nvmlShutdown", FnIniciar);
             let por_indice = funcion!("nvmlDeviceGetHandleByIndex_v2", FnDispositivo)?;
             let nombre = funcion!("nvmlDeviceGetName", FnNombre)?;
+            let temperatura = funcion!("nvmlDeviceGetTemperature", FnTemperatura)?;
+            let uso = funcion!("nvmlDeviceGetUtilizationRates", FnUso)?;
+            let memoria = funcion!("nvmlDeviceGetMemoryInfo", FnMemoria)?;
             if iniciar() != OK {
                 return None;
             }
             let mut dispositivo: Dispositivo = std::ptr::null_mut();
             if por_indice(0, &mut dispositivo) != OK || dispositivo.is_null() {
+                if let Some(f) = cerrar {
+                    let _ = f();
+                }
                 return None;
             }
             let mut texto = [0u8; 96];
@@ -80,11 +98,12 @@ impl Nvml {
             Some(Self {
                 dispositivo,
                 nombre,
-                temperatura: funcion!("nvmlDeviceGetTemperature", FnTemperatura)?,
-                uso: funcion!("nvmlDeviceGetUtilizationRates", FnUso)?,
-                memoria: funcion!("nvmlDeviceGetMemoryInfo", FnMemoria)?,
+                temperatura,
+                uso,
+                memoria,
                 potencia: funcion!("nvmlDeviceGetPowerUsage", FnNumero),
                 ventilador: funcion!("nvmlDeviceGetFanSpeed", FnNumero),
+                cerrar,
             })
         }
     }

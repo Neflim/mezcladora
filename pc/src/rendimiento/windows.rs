@@ -47,10 +47,17 @@ fn memoria() -> (u64, u64) {
         return (0, 0);
     }
     let total = estado.ullTotalPhys / 1_048_576;
-    (total - estado.ullAvailPhys / 1_048_576, total)
+    (total.saturating_sub(estado.ullAvailPhys / 1_048_576), total)
 }
 
 impl Fuente for Windows {
+    fn activar(&mut self, activo: bool) {
+        self.fps.activar(activo);
+        if activo {
+            self.cpu_antes = tiempos_cpu();
+        }
+    }
+
     fn leer(&mut self) -> Rendimiento {
         let ahora = tiempos_cpu();
         let cpu = match (self.cpu_antes, ahora) {

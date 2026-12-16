@@ -1,38 +1,47 @@
 //! El ícono al lado del reloj, con su menú.
 
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use tokio::sync::watch;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
+    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
+    Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-    DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics, HICON, IDYES, IMAGE_ICON,
-    LR_DEFAULTCOLOR, LoadImageW, MB_ICONQUESTION, MB_YESNO, MENU_ITEM_FLAGS, MF_CHECKED,
-    MF_ENABLED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, MessageBoxW, PostMessageW,
-    PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SetForegroundWindow,
-    TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_DESTROY, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP,
-    WNDCLASSW,
+    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
+    DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics, HICON, IDYES,
+    IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, MB_ICONQUESTION, MB_YESNO, MENU_ITEM_FLAGS,
+    MF_CHECKED, MF_ENABLED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, MessageBoxW,
+    PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON,
+    SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
+    TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_DESTROY, WM_LBUTTONUP, WM_NULL,
+    WM_RBUTTONUP, WNDCLASSW,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
+use crate::anuncio;
 use crate::config;
 use crate::emparejar::Emparejados;
 use crate::sistema;
 
 pub struct Datos {
-    pub ip: String,
     pub emparejados: Arc<Mutex<Emparejados>>,
+    pub revocar: watch::Sender<u64>,
     pub carpeta: PathBuf,
 }
 
 static DATOS: OnceLock<Datos> = OnceLock::new();
 /// Mensaje que manda Windows cuando se reinicia la barra de tareas: hay que volver a poner el ícono.
 static BARRA_REINICIADA: OnceLock<u32> = OnceLock::new();
+
+thread_local! {
+    /// El ícono cargado una sola vez en el hilo de la bandeja, para no perder handles GDI.
+    static ICONO: Cell<HICON> = Cell::new(HICON::default());
+}
 
 const AVISO_ICONO: u32 = WM_APP + 1;
 const MENU_INICIO: usize = 10;
@@ -80,47 +89,91 @@ pub fn correr(datos: Datos) {
     }
 }
 
-fn datos_icono(ventana: HWND) -> NOTIFYICONDATAW {
+fn ip_actual() -> String {
+    anuncio::ip_local().map_or_else(|| "sin red".to_string(), |ip| ip.to_string())
+}
+
+fn obtener_icono() -> HICON {
+    ICONO.with(|celda| {
+        let actual = celda.get();
+        if !actual.0.is_null() {
+            return actual;
+        }
+        unsafe {
+            let instancia = GetModuleHandleW(None).unwrap_or_default();
+            let tamano = GetSystemMetrics(SM_CXSMICON);
+            // El ícono 1 es el que build.rs mete en el .exe.
+            if let Ok(icono) = LoadImageW(
+                Some(instancia.into()),
+                PCWSTR(1 as *const u16),
+                IMAGE_ICON,
+                tamano,
+                tamano,
+                LR_DEFAULTCOLOR,
+            ) {
+                let h = HICON(icono.0);
+                celda.set(h);
+                return h;
+            }
+        }
+        HICON::default()
+    })
+}
+
+fn poner_tip(datos: &mut NOTIFYICONDATAW, ip: &str) {
+    let texto: Vec<u16> = format!("Mezcladora · {ip}").encode_utf16().collect();
+    let largo = texto.len().min(datos.szTip.len() - 1);
+    datos.szTip[..largo].copy_from_slice(&texto[..largo]);
+}
+
+fn poner_icono(ventana: HWND) {
     let mut datos = NOTIFYICONDATAW {
         cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
         hWnd: ventana,
         uID: 1,
         uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
         uCallbackMessage: AVISO_ICONO,
+        hIcon: obtener_icono(),
         ..Default::default()
     };
+    poner_tip(&mut datos, &ip_actual());
     unsafe {
-        let instancia = GetModuleHandleW(None).unwrap_or_default();
-        let tamano = GetSystemMetrics(SM_CXSMICON);
-        // El ícono 1 es el que build.rs mete en el .exe.
-        if let Ok(icono) = LoadImageW(
-            Some(instancia.into()),
-            PCWSTR(1 as *const u16),
-            IMAGE_ICON,
-            tamano,
-            tamano,
-            LR_DEFAULTCOLOR,
-        ) {
-            datos.hIcon = HICON(icono.0);
-        }
+        let _ = Shell_NotifyIconW(NIM_ADD, &datos);
     }
-    let ip = DATOS.get().map_or("", |d| d.ip.as_str());
-    let texto: Vec<u16> = format!("Mezcladora · {ip}").encode_utf16().collect();
-    let largo = texto.len().min(datos.szTip.len() - 1);
-    datos.szTip[..largo].copy_from_slice(&texto[..largo]);
-    datos
 }
 
-fn poner_icono(ventana: HWND) {
+fn actualizar_tooltip(ventana: HWND, ip: &str) {
+    let mut datos = NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: ventana,
+        uID: 1,
+        uFlags: NIF_TIP,
+        ..Default::default()
+    };
+    poner_tip(&mut datos, ip);
     unsafe {
-        let _ = Shell_NotifyIconW(NIM_ADD, &datos_icono(ventana));
+        let _ = Shell_NotifyIconW(NIM_MODIFY, &datos);
     }
 }
 
 fn sacar_icono(ventana: HWND) {
+    let datos = NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: ventana,
+        uID: 1,
+        ..Default::default()
+    };
     unsafe {
-        let _ = Shell_NotifyIconW(NIM_DELETE, &datos_icono(ventana));
+        let _ = Shell_NotifyIconW(NIM_DELETE, &datos);
     }
+    ICONO.with(|celda| {
+        let h = celda.replace(HICON::default());
+        if !h.0.is_null() {
+            unsafe {
+                let _ = DestroyIcon(h);
+            }
+        }
+    });
 }
 
 unsafe extern "system" fn procedimiento(
@@ -152,13 +205,19 @@ unsafe extern "system" fn procedimiento(
 
 fn mostrar_menu(ventana: HWND) {
     let Some(datos) = DATOS.get() else { return };
+    let ip = ip_actual();
+    actualizar_tooltip(ventana, &ip);
     let inicio = config::cargar(&datos.carpeta).iniciar_con_windows;
-    let emparejados = datos.emparejados.lock().unwrap().cantidad();
+    let emparejados = datos
+        .emparejados
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .cantidad();
 
     unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
         let marcado = |si: bool| -> MENU_ITEM_FLAGS { if si { MF_CHECKED } else { MF_UNCHECKED } };
-        let titulo = HSTRING::from(format!("Mezcladora · {}", datos.ip));
+        let titulo = HSTRING::from(format!("Mezcladora · {ip}"));
         let olvidar = HSTRING::from(format!("Olvidar los celus emparejados ({emparejados})"));
         let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, &titulo);
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
@@ -214,9 +273,17 @@ fn mostrar_menu(ventana: HWND) {
                     w!("Mezcladora"),
                     MB_YESNO | MB_ICONQUESTION,
                 ) == IDYES
-                    && datos.emparejados.lock().unwrap().olvidar_todos().is_err()
                 {
-                    sistema::error("No se pudo borrar la lista de celus.");
+                    let resultado = datos
+                        .emparejados
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .olvidar_todos();
+                    if resultado.is_ok() {
+                        datos.revocar.send_modify(|n| *n += 1);
+                    } else {
+                        sistema::error("No se pudo borrar la lista de celus.");
+                    }
                 }
             }
             MENU_SALIR => {

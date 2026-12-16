@@ -11,6 +11,7 @@ mod windows;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -68,19 +69,50 @@ pub enum EstadoFps {
 pub trait Fuente {
     /// Se llama una vez por segundo.
     fn leer(&mut self) -> Rendimiento;
+    /// Avisa si hay celus mirando o no, para no juntar datos al pedo en reposo.
+    fn activar(&mut self, _activo: bool) {}
 }
 
 /// Mide una vez por segundo mientras haya celus conectados.
-pub fn correr(salida: watch::Sender<Arc<Rendimiento>>, clientes: Arc<AtomicUsize>) {
+pub fn correr(
+    despertar: Receiver<()>,
+    salida: watch::Sender<Arc<Rendimiento>>,
+    clientes: Arc<AtomicUsize>,
+) {
     let mut fuente = crear();
+    let mut activo = false;
+    fuente.activar(false);
     loop {
-        if clientes.load(Ordering::Relaxed) > 0 {
-            let medido = fuente.leer();
-            if **salida.borrow() != medido {
-                salida.send_replace(Arc::new(medido));
+        if clientes.load(Ordering::Relaxed) == 0 {
+            if activo {
+                fuente.activar(false);
+                activo = false;
+            }
+            match despertar.recv() {
+                Ok(()) => continue,
+                Err(_) => return,
             }
         }
-        std::thread::sleep(Duration::from_secs(1));
+        if !activo {
+            fuente.activar(true);
+            activo = true;
+            // Un cuarto de segundo de base para que la primera lectura de CPU ya sea real.
+            match despertar.recv_timeout(Duration::from_millis(250)) {
+                Ok(()) | Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+            if clientes.load(Ordering::Relaxed) == 0 {
+                continue;
+            }
+        }
+        let medido = fuente.leer();
+        if **salida.borrow() != medido {
+            salida.send_replace(Arc::new(medido));
+        }
+        match despertar.recv_timeout(Duration::from_secs(1)) {
+            Ok(()) | Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
     }
 }
 

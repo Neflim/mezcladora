@@ -13,11 +13,12 @@ use crate::audio::base64;
 
 /// Las tapas más grandes que esto no se mandan.
 const TAPA_MAXIMA: u64 = 1_500_000;
+const INTENTOS_TAPA: u8 = 3;
 
 pub struct Gsmtc {
     gestor: Gestor,
-    /// La tapa ya leída para «título + artista», para no leerla en cada vuelta.
-    tapa: Option<(String, String)>,
+    /// La tapa ya leída para «título + artista» (y cuántos intentos se hicieron si todavía no cargaba).
+    tapa: Option<(String, Option<String>, u8)>,
 }
 
 impl Gsmtc {
@@ -28,14 +29,20 @@ impl Gsmtc {
     }
 
     fn tapa(&mut self, clave: &str, propiedades: &Propiedades) -> Option<String> {
-        if let Some((guardada, tapa)) = &self.tapa
+        if let Some((guardada, tapa, intentos)) = &self.tapa
             && guardada == clave
         {
-            return Some(tapa.clone());
+            if tapa.is_some() || *intentos >= INTENTOS_TAPA {
+                return tapa.clone();
+            }
+            let nueva = leer_tapa(propiedades);
+            let siguiente = *intentos + 1;
+            self.tapa = Some((clave.to_string(), nueva.clone(), siguiente));
+            return nueva;
         }
-        let tapa = leer_tapa(propiedades)?;
-        self.tapa = Some((clave.to_string(), tapa.clone()));
-        Some(tapa)
+        let nueva = leer_tapa(propiedades);
+        self.tapa = Some((clave.to_string(), nueva.clone(), 1));
+        nueva
     }
 }
 
@@ -56,10 +63,20 @@ fn leer_tapa(propiedades: &Propiedades) -> Option<String> {
 
 impl Fuente for Gsmtc {
     fn leer(&mut self) -> Option<InfoMedios> {
-        let sesion = self.gestor.GetCurrentSession().ok()?;
-        let propiedades = sesion.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
-        let titulo = propiedades.Title().ok()?.to_string_lossy();
+        let Ok(sesion) = self.gestor.GetCurrentSession() else {
+            self.tapa = None;
+            return None;
+        };
+        let Ok(propiedades) = sesion.TryGetMediaPropertiesAsync().and_then(|p| p.join()) else {
+            self.tapa = None;
+            return None;
+        };
+        let Ok(titulo) = propiedades.Title().map(|t| t.to_string_lossy()) else {
+            self.tapa = None;
+            return None;
+        };
         if titulo.trim().is_empty() {
+            self.tapa = None;
             return None;
         }
         let artista = propiedades
@@ -94,6 +111,7 @@ impl Fuente for Gsmtc {
             AccionMedios::PlayPausa => sesion.TryTogglePlayPauseAsync(),
             AccionMedios::Siguiente => sesion.TrySkipNextAsync(),
             AccionMedios::Anterior => sesion.TrySkipPreviousAsync(),
+            AccionMedios::Despertar => return,
         };
         if let Ok(pedido) = pedido {
             let _ = pedido.join();

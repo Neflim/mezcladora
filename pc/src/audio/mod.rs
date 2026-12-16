@@ -46,6 +46,8 @@ pub enum Comando {
     ElegirSalida {
         id: String,
     },
+    /// Se conectó un celu: volver a leer enseguida y arrancar el medidor.
+    Despertar,
 }
 
 /// Todo lo que se lee del audio una vez por segundo.
@@ -113,18 +115,25 @@ pub struct Salidas {
 }
 
 const CADA_NIVEL: Duration = Duration::from_millis(100);
+/// Aun en silencio se manda un paquete cada tanto, así el celu sabe que la PC sigue viva.
+const CADA_LATIDO: Duration = Duration::from_secs(2);
 const CADA_LECTURA: Duration = Duration::from_millis(1000);
+/// Sin celus conectados no hace falta consultar Windows cada segundo.
+const CADA_LECTURA_INACTIVA: Duration = Duration::from_secs(5);
 /// Después de un cambio pedido desde el celu se relee enseguida, para que los demás celus lo vean.
 const LUEGO_DE_CAMBIO: Duration = Duration::from_millis(150);
+const INTENTOS_ICONO: u8 = 3;
 
 /// El bucle del hilo de audio. Termina cuando se cierran todos los que mandan comandos.
 pub fn correr(mut backend: Box<dyn Backend>, comandos: Receiver<Comando>, salidas: Salidas) {
     let mut proxima_lectura = Instant::now();
     let mut proximo_nivel = Instant::now();
-    let mut sin_icono: Vec<String> = Vec::new();
+    let mut ultimo_envio_niveles: Option<Instant> = None;
+    let mut intentos_icono: HashMap<String, u8> = HashMap::new();
 
     loop {
         let ahora = Instant::now();
+        let hay_clientes = salidas.clientes.load(Ordering::Relaxed) > 0;
         if ahora >= proxima_lectura {
             let lectura = backend.leer();
             let estado = Estado {
@@ -133,43 +142,69 @@ pub fn correr(mut backend: Box<dyn Backend>, comandos: Receiver<Comando>, salida
                 salidas: lectura.salidas,
                 apps: agrupar(&lectura.sesiones),
             };
-            buscar_iconos(backend.as_mut(), &estado, &salidas, &mut sin_icono);
+            buscar_iconos(backend.as_mut(), &estado, &salidas, &mut intentos_icono);
             if **salidas.estado.borrow() != estado {
                 salidas.estado.send_replace(Arc::new(estado));
             }
-            proxima_lectura = ahora + CADA_LECTURA;
+            proxima_lectura = ahora
+                + if hay_clientes {
+                    CADA_LECTURA
+                } else {
+                    CADA_LECTURA_INACTIVA
+                };
         }
-        if ahora >= proximo_nivel {
-            if salidas.clientes.load(Ordering::Relaxed) > 0 {
-                let crudos = backend.niveles();
-                let mut apps = BTreeMap::new();
-                for (clave, nivel) in crudos.sesiones {
-                    let actual = apps.entry(clave).or_insert(0.0f32);
-                    *actual = actual.max(nivel);
-                }
-                for nivel in apps.values_mut() {
-                    *nivel = redondear(*nivel);
-                }
-                salidas.niveles.send_replace(Arc::new(Niveles {
-                    general: redondear(crudos.general),
-                    microfono: redondear(crudos.microfono),
-                    apps,
-                }));
+        if hay_clientes && ahora >= proximo_nivel {
+            let crudos = backend.niveles();
+            let mut apps = BTreeMap::new();
+            for (clave, nivel) in crudos.sesiones {
+                let actual = apps.entry(clave).or_insert(0.0f32);
+                *actual = actual.max(nivel);
+            }
+            for nivel in apps.values_mut() {
+                *nivel = redondear(*nivel);
+            }
+            let nuevos = Niveles {
+                general: redondear(crudos.general),
+                microfono: redondear(crudos.microfono),
+                apps,
+            };
+            let toca_latido =
+                ultimo_envio_niveles.is_none_or(|t| ahora.duration_since(t) >= CADA_LATIDO);
+            if **salidas.niveles.borrow() != nuevos || toca_latido {
+                salidas.niveles.send_replace(Arc::new(nuevos));
+                ultimo_envio_niveles = Some(ahora);
             }
             proximo_nivel = ahora + CADA_NIVEL;
         }
 
-        let espera = proxima_lectura
-            .min(proximo_nivel)
-            .saturating_duration_since(Instant::now());
+        let proximo = if hay_clientes {
+            proxima_lectura.min(proximo_nivel)
+        } else {
+            proxima_lectura
+        };
+        let espera = proximo.saturating_duration_since(Instant::now());
         match comandos.recv_timeout(espera) {
             Ok(comando) => {
+                let mut desperto = matches!(comando, Comando::Despertar);
+                let mut hubo_cambio = !desperto;
                 aplicar(backend.as_mut(), comando);
                 // Llegan muchos seguidos mientras se arrastra un deslizador: se aplican todos.
                 while let Ok(comando) = comandos.try_recv() {
-                    aplicar(backend.as_mut(), comando);
+                    if matches!(comando, Comando::Despertar) {
+                        desperto = true;
+                    } else {
+                        hubo_cambio = true;
+                        aplicar(backend.as_mut(), comando);
+                    }
                 }
-                proxima_lectura = proxima_lectura.min(Instant::now() + LUEGO_DE_CAMBIO);
+                let ya = Instant::now();
+                if desperto {
+                    proxima_lectura = ya;
+                    proximo_nivel = ya;
+                    ultimo_envio_niveles = None;
+                } else if hubo_cambio {
+                    proxima_lectura = proxima_lectura.min(ya + LUEGO_DE_CAMBIO);
+                }
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
@@ -181,30 +216,41 @@ fn aplicar(backend: &mut dyn Backend, comando: Comando) {
     match comando {
         Comando::Cambiar { id, cambio } => backend.cambiar(&id, &cambio),
         Comando::ElegirSalida { id } => backend.elegir_salida(&id),
+        Comando::Despertar => {}
     }
 }
 
-/// Saca el ícono de cada app nueva una sola vez (si falla, no lo vuelve a intentar).
+/// Saca el ícono de cada app nueva (reintenta unas pocas veces si falló al arrancar).
 fn buscar_iconos(
     backend: &mut dyn Backend,
     estado: &Estado,
     salidas: &Salidas,
-    sin_icono: &mut Vec<String>,
+    intentos_icono: &mut HashMap<String, u8>,
 ) {
+    if intentos_icono.len() > 200 {
+        intentos_icono.clear();
+    }
     for app in &estado.apps {
-        let ya_esta = salidas.iconos.lock().unwrap().contains_key(&app.id);
-        if ya_esta || sin_icono.contains(&app.id) {
+        let ya_esta = salidas
+            .iconos
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains_key(&app.id);
+        if ya_esta || intentos_icono.get(&app.id).copied().unwrap_or(0) >= INTENTOS_ICONO {
             continue;
         }
         match backend.icono(&app.id) {
             Some(png) => {
+                intentos_icono.remove(&app.id);
                 salidas
                     .iconos
                     .lock()
-                    .unwrap()
+                    .unwrap_or_else(|e| e.into_inner())
                     .insert(app.id.clone(), base64(&png).into());
             }
-            None => sin_icono.push(app.id.clone()),
+            None => {
+                *intentos_icono.entry(app.id.clone()).or_insert(0) += 1;
+            }
         }
     }
 }

@@ -41,6 +41,13 @@ class MainActivity : ComponentActivity() {
         return vm.cambiarGeneral(paso) || super.onKeyDown(keyCode, event)
     }
 
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if ((keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) && vm.manejaVolumen) {
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
     private companion object {
         const val PASO = 0.05f
     }

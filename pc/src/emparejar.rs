@@ -37,10 +37,9 @@ impl Emparejados {
 
     pub fn valido(&self, equipo: &str, token: &str) -> bool {
         !token.is_empty()
-            && self
-                .celus
-                .iter()
-                .any(|c| c.equipo == equipo && c.token == token)
+            && self.celus.iter().any(|c| {
+                c.equipo == equipo && igual_constante(c.token.as_bytes(), token.as_bytes())
+            })
     }
 
     /// Empareja un celu (o lo vuelve a emparejar) y devuelve su token nuevo.
@@ -76,6 +75,17 @@ impl Emparejados {
         fs::write(&temporal, serde_json::to_string_pretty(&self.celus)?)?;
         fs::rename(temporal, &self.archivo)
     }
+}
+
+fn igual_constante(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diferencia = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diferencia |= x ^ y;
+    }
+    diferencia == 0
 }
 
 /// Un código de 4 números, con ceros adelante si hace falta: «0427».

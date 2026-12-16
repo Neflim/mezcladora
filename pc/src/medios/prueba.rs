@@ -32,6 +32,7 @@ impl Fuente for Prueba {
             AccionMedios::PlayPausa => self.reproduciendo = !self.reproduciendo,
             AccionMedios::Siguiente => self.cancion += 1,
             AccionMedios::Anterior => self.cancion = self.cancion.saturating_sub(1).max(1),
+            AccionMedios::Despertar => {}
         }
     }
 }

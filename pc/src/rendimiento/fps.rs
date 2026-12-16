@@ -4,12 +4,13 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SUCCESS, HWND, WIN32_ERROR};
 use windows::Win32::System::Diagnostics::Etw::{
-    CONTROLTRACE_HANDLE, ControlTraceW, EVENT_CONTROL_CODE_ENABLE_PROVIDER, EVENT_RECORD,
-    EVENT_TRACE_CONTROL_STOP, EVENT_TRACE_LOGFILEW, EVENT_TRACE_PROPERTIES,
+    CONTROLTRACE_HANDLE, CloseTrace, ControlTraceW, EVENT_CONTROL_CODE_ENABLE_PROVIDER,
+    EVENT_RECORD, EVENT_TRACE_CONTROL_STOP, EVENT_TRACE_LOGFILEW, EVENT_TRACE_PROPERTIES,
     EVENT_TRACE_REAL_TIME_MODE, EnableTraceEx2, OpenTraceW, PROCESS_TRACE_MODE_EVENT_RECORD,
     PROCESS_TRACE_MODE_REAL_TIME, ProcessTrace, StartTraceW, TRACE_LEVEL_INFORMATION,
     WNODE_FLAG_TRACED_GUID,
@@ -37,6 +38,8 @@ struct Cuenta {
     ultimo: i64,
 }
 static ESTADO: Mutex<EstadoFps> = Mutex::new(EstadoFps::Preparando);
+/// Cuando no hay celus conectados, el callback ETW descarta cuadros sin bloquear el mutex.
+static ACTIVO: AtomicBool = AtomicBool::new(true);
 
 pub struct Medidor {
     /// Ticks del reloj QPC por segundo.
@@ -57,7 +60,7 @@ impl Medidor {
                         Err(e) if e == ERROR_ACCESS_DENIED => EstadoFps::SinPermiso,
                         _ => EstadoFps::NoDisponible,
                     };
-                    *ESTADO.lock().unwrap() = estado;
+                    *ESTADO.lock().unwrap_or_else(|e| e.into_inner()) = estado;
                     // Puede que después se dé el permiso: se vuelve a probar cada tanto.
                     std::thread::sleep(Duration::from_secs(60));
                 }
@@ -72,10 +75,22 @@ impl Medidor {
         }
     }
 
+    pub fn activar(&mut self, activo: bool) {
+        let antes = ACTIVO.swap(activo, Ordering::Relaxed);
+        if !activo || !antes {
+            CUADROS.lock().unwrap_or_else(|e| e.into_inner()).take();
+            self.anterior = None;
+        }
+    }
+
     /// Los FPS de la ventana que está adelante, desde la última vez que se llamó.
     pub fn leer(&mut self) -> (EstadoFps, Option<Fps>) {
-        let cuadros = CUADROS.lock().unwrap().take().unwrap_or_default();
-        let estado = *ESTADO.lock().unwrap();
+        let cuadros = CUADROS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .unwrap_or_default();
+        let estado = *ESTADO.lock().unwrap_or_else(|e| e.into_inner());
         if estado != EstadoFps::Midiendo {
             return (estado, None);
         }
@@ -84,8 +99,11 @@ impl Medidor {
         };
         // Windows entrega los eventos en tandas: los FPS salen de la hora de cada cuadro, no de cuándo llegaron.
         let medido = cuadros.get(&pid).and_then(|c| {
+            if c.cuadros < 2 || c.ultimo <= c.primero {
+                return None;
+            }
             let segundos = (c.ultimo - c.primero) as f64 / self.frecuencia;
-            (c.cuadros >= 2 && segundos > 0.05).then(|| ((c.cuadros - 1) as f64 / segundos) as f32)
+            (segundos > 0.05).then(|| ((c.cuadros - 1) as f64 / segundos) as f32)
         });
         let Some(valor) = medido else {
             return match &self.anterior {
@@ -127,6 +145,9 @@ fn proceso_adelante() -> Option<u32> {
 }
 
 unsafe extern "system" fn al_evento(registro: *mut EVENT_RECORD) {
+    if !ACTIVO.load(Ordering::Relaxed) {
+        return;
+    }
     let Some(registro) = (unsafe { registro.as_ref() }) else {
         return;
     };
@@ -221,9 +242,10 @@ fn escuchar() -> Result<(), WIN32_ERROR> {
             );
             return Err(WIN32_ERROR(windows::Win32::Foundation::GetLastError().0));
         }
-        *ESTADO.lock().unwrap() = EstadoFps::Midiendo;
+        *ESTADO.lock().unwrap_or_else(|e| e.into_inner()) = EstadoFps::Midiendo;
         // Se queda acá mientras la sesión esté abierta.
         let error = ProcessTrace(&[lector], None, None);
+        let _ = CloseTrace(lector);
         let _ = ControlTraceW(
             sesion,
             PCWSTR::null(),

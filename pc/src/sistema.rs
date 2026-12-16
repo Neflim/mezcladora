@@ -1,5 +1,8 @@
 //! Cosas de Windows que no son audio: carteles, una sola copia abierta e inicio con Windows.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
 use windows::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, GetLastError, LPARAM, WPARAM,
 };
@@ -16,6 +19,8 @@ use windows::core::{HSTRING, w};
 use crate::servidor::Avisos;
 
 const TITULO_CODIGO: &str = "Mezcladora: emparejar celu";
+/// Cuenta cada cartel de código abierto o cerrado para evitar que un cierre temprano deje el cartel colgado.
+static TURNO_CODIGO: AtomicU64 = AtomicU64::new(0);
 
 /// `false` si ya hay otra Mezcladora abierta.
 pub fn instancia_unica() -> bool {
@@ -52,6 +57,7 @@ pub struct AvisosWindows;
 
 impl Avisos for AvisosWindows {
     fn mostrar_codigo(&self, codigo: &str, celu: &str) {
+        let mi_turno = TURNO_CODIGO.fetch_add(1, Ordering::SeqCst) + 1;
         let numeros: Vec<String> = codigo.chars().map(String::from).collect();
         let texto = format!(
             "{celu} quiere controlar el volumen de esta PC.\n\n\
@@ -59,17 +65,43 @@ impl Avisos for AvisosWindows {
              Si no fuiste vos, no hagas nada: sin el código no se puede conectar.",
             numeros.join("  ")
         );
-        std::thread::spawn(move || cartel(&texto, TITULO_CODIGO, MB_ICONINFORMATION | MB_TOPMOST));
+        std::thread::spawn(move || {
+            if TURNO_CODIGO.load(Ordering::SeqCst) != mi_turno {
+                return;
+            }
+            cartel(&texto, TITULO_CODIGO, MB_ICONINFORMATION | MB_TOPMOST);
+        });
     }
 
     fn cerrar_codigo(&self) {
-        unsafe {
-            // «#32770» es la clase de los carteles de Windows.
-            if let Ok(ventana) = FindWindowW(w!("#32770"), &HSTRING::from(TITULO_CODIGO)) {
-                let _ = PostMessageW(Some(ventana), WM_CLOSE, WPARAM(0), LPARAM(0));
+        let turno_cierre = TURNO_CODIGO.fetch_add(1, Ordering::SeqCst) + 1;
+        if cerrar_ventana_codigo() {
+            return;
+        }
+        // Si el cartel todavía se estaba creando cuando se cortó el emparejamiento, se reintenta un instante.
+        std::thread::spawn(move || {
+            for _ in 0..12 {
+                std::thread::sleep(Duration::from_millis(25));
+                if TURNO_CODIGO.load(Ordering::SeqCst) != turno_cierre {
+                    return;
+                }
+                if cerrar_ventana_codigo() {
+                    return;
+                }
             }
+        });
+    }
+}
+
+fn cerrar_ventana_codigo() -> bool {
+    unsafe {
+        // «#32770» es la clase de los carteles de Windows.
+        if let Ok(ventana) = FindWindowW(w!("#32770"), &HSTRING::from(TITULO_CODIGO)) {
+            let _ = PostMessageW(Some(ventana), WM_CLOSE, WPARAM(0), LPARAM(0));
+            return true;
         }
     }
+    false
 }
 
 /// Agrega o saca la Mezcladora de los programas que arrancan con Windows (solo para este usuario).

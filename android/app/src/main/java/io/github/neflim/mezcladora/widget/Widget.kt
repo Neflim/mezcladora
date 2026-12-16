@@ -11,7 +11,7 @@ import io.github.neflim.mezcladora.MainActivity
 import io.github.neflim.mezcladora.R
 import io.github.neflim.mezcladora.nucleo.Atajos
 import io.github.neflim.mezcladora.red.hacerAtajo
-import kotlin.concurrent.thread
+import java.util.concurrent.Executors
 
 // El widget de la pantalla de inicio: bajar, subir y silenciar el volumen general de la PC, y
 // apagar el micrófono, sin abrir la app. Cada botón abre una conexión cortita con la PC.
@@ -65,14 +65,24 @@ class WidgetMezcladora : AppWidgetProvider() {
         val accion = intent.getStringExtra(EXTRA_ACCION) ?: return
         val aplicacion = context.applicationContext
         mostrar(aplicacion, "…")
-        // Android da unos segundos para terminar; la conexión corta sola a los 3.
+        // Los toques seguidos van en fila: así tres toques de «+» suben tres pasos y no uno solo.
         val pendiente = goAsync()
-        thread(name = "mezcladora-widget", isDaemon = true) {
+        cola.execute {
             try {
                 mostrar(aplicacion, hacerAtajo(aplicacion, accion))
             } finally {
                 pendiente.finish()
             }
+        }
+    }
+
+    companion object {
+        private val cola = Executors.newSingleThreadExecutor { tarea ->
+            Thread(tarea, "mezcladora-widget").apply { isDaemon = true }
+        }
+
+        fun actualizar(context: Context) {
+            mostrar(context.applicationContext, null)
         }
     }
 }

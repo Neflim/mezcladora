@@ -86,9 +86,17 @@ fn arrancar() -> anyhow::Result<()> {
         hablando: hablando_tx,
     };
     let carpeta_discord = carpeta.clone();
+    let clientes_discord = clientes.clone();
     std::thread::Builder::new()
         .name("discord".into())
-        .spawn(move || discord::correr(carpeta_discord, comandos_discord_rx, salidas_discord))?;
+        .spawn(move || {
+            discord::correr(
+                carpeta_discord,
+                comandos_discord_rx,
+                salidas_discord,
+                clientes_discord,
+            )
+        })?;
 
     let (medios_tx, medios_rx) = watch::channel(Arc::new(None));
     let (comandos_medios_tx, comandos_medios_rx) = std::sync::mpsc::channel();
@@ -99,12 +107,20 @@ fn arrancar() -> anyhow::Result<()> {
 
     let (rendimiento_tx, rendimiento_rx) =
         watch::channel(Arc::new(rendimiento::Rendimiento::default()));
+    let (despertar_rendimiento_tx, despertar_rendimiento_rx) = std::sync::mpsc::channel();
     let clientes_rendimiento = clientes.clone();
     std::thread::Builder::new()
         .name("rendimiento".into())
-        .spawn(move || rendimiento::correr(rendimiento_tx, clientes_rendimiento))?;
+        .spawn(move || {
+            rendimiento::correr(
+                despertar_rendimiento_rx,
+                rendimiento_tx,
+                clientes_rendimiento,
+            )
+        })?;
 
     let emparejados = Arc::new(Mutex::new(Emparejados::cargar(&carpeta)));
+    let (revocar_tx, revocar_rx) = watch::channel(0u64);
     let servidor = Arc::new(Servidor {
         pc: pc.clone(),
         estado: estado_rx,
@@ -117,8 +133,10 @@ fn arrancar() -> anyhow::Result<()> {
         medios: medios_rx,
         comandos_medios: comandos_medios_tx,
         rendimiento: rendimiento_rx,
+        despertar_rendimiento: despertar_rendimiento_tx,
         clientes,
         emparejados: emparejados.clone(),
+        revocar: revocar_rx,
         avisos: crear_avisos(),
         emparejando: AtomicBool::new(false),
     });
@@ -134,7 +152,6 @@ fn arrancar() -> anyhow::Result<()> {
     runtime.spawn(servidor::correr(escucha, servidor));
 
     let _anuncio = anuncio::anunciar(&pc, PUERTO);
-    let ip = anuncio::ip_local().map_or_else(|| "sin red".to_string(), |ip| ip.to_string());
 
     #[cfg(any(windows, chequeo_windows))]
     {
@@ -143,8 +160,8 @@ fn arrancar() -> anyhow::Result<()> {
             sistema::iniciar_con_windows(true);
         }
         bandeja::correr(bandeja::Datos {
-            ip,
             emparejados,
+            revocar: revocar_tx,
             carpeta,
         });
         // «Salir» en la bandeja: se corta todo sin esperar a nadie.
@@ -153,7 +170,9 @@ fn arrancar() -> anyhow::Result<()> {
 
     #[cfg(not(any(windows, chequeo_windows)))]
     {
+        let ip = anuncio::ip_local().map_or_else(|| "sin red".to_string(), |ip| ip.to_string());
         let _ = emparejados;
+        let _revocar = revocar_tx;
         println!(
             "Mezcladora escuchando en {ip}:{PUERTO} ({pc}). Datos en {}",
             carpeta.display()
