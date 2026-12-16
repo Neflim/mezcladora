@@ -504,12 +504,24 @@ mod pruebas {
         cliente.read_line(&mut linea).await.unwrap();
         assert!(linea.contains("\"emparejado\""), "esperaba emparejado: {linea}");
 
-        linea.clear();
-        cliente.read_line(&mut linea).await.unwrap();
-        assert!(
-            linea.contains("\"estado\""),
-            "después de emparejar debía recibir estado y no rechazado: {linea}"
-        );
+        // `tokio::select!` puede mandar primero `estado`, `discord` o `medios`, pero nunca `rechazado`.
+        let mut recibio_estado = false;
+        for _ in 0..8 {
+            linea.clear();
+            timeout(Duration::from_secs(2), cliente.read_line(&mut linea))
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(
+                !linea.contains("\"rechazado\""),
+                "no debía ser expulsado por el Olvidar anterior: {linea}"
+            );
+            if linea.contains("\"estado\"") {
+                recibio_estado = true;
+                break;
+            }
+        }
+        assert!(recibio_estado, "después de emparejar debía recibir estado");
 
         // Si ahora SÍ tocan «Olvidar» mientras está conectado, ahí sí debe ser expulsado.
         revocar_tx.send_modify(|n| *n += 1);
