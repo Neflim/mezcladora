@@ -97,9 +97,9 @@ impl Fuente for Gsmtc {
             .GetTimelineProperties()
             .ok()
             .and_then(|t| {
-                let inicio = t.StartTime().ok()?.Duration;
-                let fin = t.EndTime().ok()?.Duration;
-                let pos = t.Position().ok()?.Duration;
+                let inicio = t.StartTime().ok()?.duration;
+                let fin = t.EndTime().ok()?.duration;
+                let pos = t.Position().ok()?.duration;
                 let largo = fin.saturating_sub(inicio);
                 if largo <= 0 {
                     return None;

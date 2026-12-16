@@ -164,7 +164,7 @@ tocar(exigir(buscar("silencio-discord-2"), "el botón de silencio de Anita"))
 exigir(buscar(descripcion="Activar el sonido de Anita"), "Anita en silencio")
 captura("6-discord-silencio")
 shell("input keyevent 4")  # Atrás: vuelve a la mezcladora
-exigir(buscar("rendimiento") or buscar("app-discord.exe"), "la mezcladora después de Discord")
+exigir(buscar("app-general"), "la mezcladora después de Discord")
 
 print("6. Música: lo que suena y pasar a la siguiente")
 exigir(a_la_vista("medios"), "la tarjeta de lo que suena")
@@ -205,7 +205,7 @@ exigir(buscar("proceso-0"), "el primer proceso en la lista")
 tocar(exigir(buscar("procesos-ram"), "el botón RAM de procesos"))
 captura("10-rendimiento")
 shell("input keyevent 4")  # Atrás
-exigir(buscar("rendimiento"), "la mezcladora después de rendimiento")
+exigir(buscar("app-general"), "la mezcladora después de rendimiento")
 
 print("10. Ordenar: ocultar Spotify")
 tocar(exigir(a_la_vista("editar"), "el botón para ordenar"))
