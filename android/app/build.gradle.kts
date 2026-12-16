@@ -18,7 +18,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = compilacion
-        versionName = "0.4.0-build.$compilacion"
+        versionName = "0.5.0-build.$compilacion"
     }
 
     signingConfigs {

@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -64,84 +66,133 @@ fun PantallaMezcla(vm: MezcladoraViewModel) {
     val (visibles, ocultas) = remember(estado.apps, vm.favoritas, vm.ocultas) {
         ordenarApps(estado.apps, vm.favoritas, vm.ocultas)
     }
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item { Cabecera(vm, estado) }
-        vm.medios?.let { info -> item(key = "medios") { TarjetaMedios(vm, info) } }
-        item(key = "general") {
-            val general = estado.general
-            if (general == null) {
-                Tarjeta { Nota("La PC no tiene por dónde sacar sonido. ¿Están desconectados los parlantes?") }
-            } else {
-                Fila(
-                    vm,
-                    id = ID_GENERAL,
-                    nombre = "Volumen general",
-                    volumen = general.volumen,
-                    silencio = general.silencio,
-                    nivel = { vm.nivelGeneral },
-                    icono = { Cuadrito { Icon(Iconos.Sonido, null, Modifier.size(20.dp), tint = Texto) } },
-                ) {
-                    if (estado.salidas.size > 1) Salidas(vm, estado.salidas)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (maxWidth >= 600.dp) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 6.dp)) {
+                    Cabecera(vm, estado)
                 }
-            }
-        }
-        estado.microfono?.let { microfono ->
-            item(key = "microfono") {
-                Fila(
-                    vm,
-                    id = ID_MICROFONO,
-                    nombre = "Micrófono",
-                    volumen = microfono.volumen,
-                    silencio = microfono.silencio,
-                    nivel = { vm.nivelMicrofono },
-                    icono = { Cuadrito { Icon(Iconos.Microfono, null, Modifier.size(20.dp), tint = Texto) } },
-                    iconoSonido = Iconos.Microfono,
-                    iconoSilencio = Iconos.MicrofonoApagado,
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (estado.entradas.size > 1) Entradas(vm, estado.entradas)
-                }
-            }
-        }
-        item(key = "escenas") { TarjetaEscenas(vm) }
-        // Discord aparece solo si se configuró en la PC (conectar-discord.cmd).
-        vm.discord?.takeIf { it.situacion != "sin_configurar" }?.let { d ->
-            item(key = "discord") { TarjetaDiscord(vm, d) }
-        }
-        vm.rendimiento?.let { r -> item(key = "rendimiento") { TarjetaRendimiento(vm, r) } }
-        if (vm.editando) {
-            item { Nota("Tocá la estrella para dejar una app arriba de todo y el ojo para ocultarla.") }
-        }
-        if (estado.apps.isEmpty()) {
-            item { Nota("Ninguna app está usando el sonido ahora.", Modifier.fillMaxWidth(), centrada = true) }
-        }
-        items(visibles, key = { "app:" + it.id }) { app ->
-            if (vm.editando) {
-                FilaEdicion(vm, app, oculta = false)
-            } else {
-                Fila(
-                    vm,
-                    id = app.id,
-                    nombre = app.nombre,
-                    volumen = app.volumen,
-                    silencio = app.silencio,
-                    nivel = { vm.niveles[app.id] ?: 0f },
-                    icono = { IconoApp(vm, app) },
-                )
-            }
-        }
-        if (ocultas.isNotEmpty()) {
-            if (vm.editando) {
-                item { Titulo("Ocultas", Modifier.padding(top = 6.dp), color = Gris) }
-                items(ocultas, key = { "oculta:" + it.id }) { app -> FilaEdicion(vm, app, oculta = true) }
-            } else {
-                item {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Boton("Ocultas (${ocultas.size})", vm::alternarEdicion, Modifier.testTag("ocultas"), color = Gris)
+                    LazyColumn(
+                        Modifier.weight(1f),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        panelControles(vm, estado)
                     }
+                    LazyColumn(
+                        Modifier.weight(1f),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        listaApps(vm, estado, visibles, ocultas)
+                    }
+                }
+            }
+        } else {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item(key = "cabecera") { Cabecera(vm, estado) }
+                panelControles(vm, estado)
+                listaApps(vm, estado, visibles, ocultas)
+            }
+        }
+    }
+}
+
+private fun LazyListScope.panelControles(vm: MezcladoraViewModel, estado: Estado) {
+    vm.medios?.let { info -> item(key = "medios") { TarjetaMedios(vm, info) } }
+    item(key = "general") {
+        val general = estado.general
+        if (general == null) {
+            Tarjeta { Nota("La PC no tiene por dónde sacar sonido. ¿Están desconectados los parlantes?") }
+        } else {
+            Fila(
+                vm,
+                id = ID_GENERAL,
+                nombre = "Volumen general",
+                volumen = general.volumen,
+                silencio = general.silencio,
+                nivel = { vm.nivelGeneral },
+                icono = { Cuadrito { Icon(Iconos.Sonido, null, Modifier.size(20.dp), tint = Texto) } },
+            ) {
+                if (estado.salidas.size > 1) Salidas(vm, estado.salidas)
+            }
+        }
+    }
+    estado.microfono?.let { microfono ->
+        item(key = "microfono") {
+            Fila(
+                vm,
+                id = ID_MICROFONO,
+                nombre = "Micrófono",
+                volumen = microfono.volumen,
+                silencio = microfono.silencio,
+                nivel = { vm.nivelMicrofono },
+                icono = { Cuadrito { Icon(Iconos.Microfono, null, Modifier.size(20.dp), tint = Texto) } },
+                iconoSonido = Iconos.Microfono,
+                iconoSilencio = Iconos.MicrofonoApagado,
+            ) {
+                if (estado.entradas.size > 1) Entradas(vm, estado.entradas)
+            }
+        }
+    }
+    item(key = "escenas") { TarjetaEscenas(vm) }
+    // Discord aparece solo si se configuró en la PC (conectar-discord.cmd).
+    vm.discord?.takeIf { it.situacion != "sin_configurar" }?.let { d ->
+        item(key = "discord") { TarjetaDiscord(vm, d) }
+    }
+    vm.rendimiento?.let { r -> item(key = "rendimiento") { TarjetaRendimiento(vm, r) } }
+}
+
+private fun LazyListScope.listaApps(
+    vm: MezcladoraViewModel,
+    estado: Estado,
+    visibles: List<App>,
+    ocultas: List<App>,
+) {
+    if (vm.editando) {
+        item(key = "ayuda-orden") {
+            Nota("Tocá la estrella para dejar una app arriba de todo y el ojo para ocultarla.")
+        }
+    }
+    if (estado.apps.isEmpty()) {
+        item(key = "sin-apps") {
+            Nota("Ninguna app está usando el sonido ahora.", Modifier.fillMaxWidth(), centrada = true)
+        }
+    }
+    items(visibles, key = { "app:" + it.id }) { app ->
+        if (vm.editando) {
+            FilaEdicion(vm, app, oculta = false)
+        } else {
+            Fila(
+                vm,
+                id = app.id,
+                nombre = app.nombre,
+                volumen = app.volumen,
+                silencio = app.silencio,
+                nivel = { vm.niveles[app.id] ?: 0f },
+                icono = { IconoApp(vm, app) },
+            )
+        }
+    }
+    if (ocultas.isNotEmpty()) {
+        if (vm.editando) {
+            item(key = "ocultas-titulo") { Titulo("Ocultas", Modifier.padding(top = 6.dp), color = Gris) }
+            items(ocultas, key = { "oculta:" + it.id }) { app -> FilaEdicion(vm, app, oculta = true) }
+        } else {
+            item(key = "ocultas-boton") {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Boton("Ocultas (${ocultas.size})", vm::alternarEdicion, Modifier.testTag("ocultas"), color = Gris)
                 }
             }
         }
@@ -365,6 +416,18 @@ private fun Chip(
 @Composable
 private fun TarjetaMedios(vm: MezcladoraViewModel, info: InfoMedios) {
     Tarjeta(Modifier.testTag("medios")) {
+        if (info.fuentes.size > 1) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                info.fuentes.forEachIndexed { i, fuente ->
+                    Chip(
+                        fuente.app,
+                        elegido = fuente.activa,
+                        alTocar = { if (!fuente.activa) vm.elegirFuenteMedios(fuente.id) },
+                        modifier = Modifier.testTag("medios-fuente-$i"),
+                    )
+                }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val tapa = vm.tapa
             if (tapa != null) {

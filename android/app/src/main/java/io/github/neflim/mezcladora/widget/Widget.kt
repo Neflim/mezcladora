@@ -45,6 +45,7 @@ private fun vista(context: Context, texto: String?): RemoteViews {
     vista.setOnClickPendingIntent(R.id.mas, boton(context, Atajos.MAS, 2))
     vista.setOnClickPendingIntent(R.id.silencio, boton(context, Atajos.SILENCIO, 3))
     vista.setOnClickPendingIntent(R.id.microfono, boton(context, Atajos.MICROFONO, 4))
+    vista.setOnClickPendingIntent(R.id.medios, boton(context, Atajos.MEDIOS, 5))
     return vista
 }
 
@@ -83,6 +84,10 @@ class WidgetMezcladora : AppWidgetProvider() {
 
         fun actualizar(context: Context) {
             mostrar(context.applicationContext, null)
+        }
+
+        fun ejecutar(tarea: () -> Unit) {
+            cola.execute(tarea)
         }
     }
 }

@@ -120,6 +120,10 @@ pub enum DelCelu {
     Medios {
         accion: String,
     },
+    /// Elegir qué reproductor controlar cuando hay varios abiertos.
+    MediosFuente {
+        id: String,
+    },
 }
 
 /// Lo que manda la PC.
@@ -262,6 +266,12 @@ mod pruebas {
             leer(r#"{"tipo":"medios","accion":"siguiente"}"#),
             Some(DelCelu::Medios {
                 accion: "siguiente".into()
+            })
+        );
+        assert_eq!(
+            leer(r#"{"tipo":"medios_fuente","id":"Spotify.exe"}"#),
+            Some(DelCelu::MediosFuente {
+                id: "Spotify.exe".into()
             })
         );
         assert_eq!(leer(r#"{"tipo":"cualquiera"}"#), None);

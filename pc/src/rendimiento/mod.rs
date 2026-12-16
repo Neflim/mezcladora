@@ -3,6 +3,8 @@
 #[cfg(any(windows, chequeo_windows))]
 mod fps;
 #[cfg(any(windows, chequeo_windows))]
+mod gpu;
+#[cfg(any(windows, chequeo_windows))]
 mod nvml;
 #[cfg(any(windows, chequeo_windows))]
 mod procesos;
@@ -50,8 +52,8 @@ pub struct Gpu {
     pub nombre: String,
     /// De 0 a 100.
     pub uso: u32,
-    /// En grados.
-    pub temperatura: u32,
+    /// En grados (si el driver la informa).
+    pub temperatura: Option<u32>,
     /// En MB.
     pub vram_usada: u64,
     pub vram_total: u64,

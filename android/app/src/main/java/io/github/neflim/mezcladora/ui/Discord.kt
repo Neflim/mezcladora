@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -86,40 +88,87 @@ fun TarjetaDiscord(vm: MezcladoraViewModel, estado: EstadoDiscord) {
 @Composable
 fun PantallaDiscord(vm: MezcladoraViewModel) {
     val estado = vm.discord
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BotonIcono(Iconos.Anterior, "Volver a la mezcladora", vm::cerrarDiscord, color = Texto)
-                Column(Modifier.weight(1f)) {
-                    Text("Discord", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    val canal = if (estado != null && estado.conectado) estado.canal else null
-                    if (canal != null) Nota(canal)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (maxWidth >= 600.dp && estado != null && estado.conectado) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 6.dp)) {
+                    CabeceraDiscord(vm, estado)
+                }
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    LazyColumn(
+                        Modifier.weight(0.9f),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        item(key = "mi-voz") { TarjetaMiVoz(vm, estado) }
+                        item(key = "nota") {
+                            Nota("Cambia solo lo que escuchás vos, igual que el volumen de cada persona en Discord.")
+                        }
+                    }
+                    LazyColumn(
+                        Modifier.weight(1.1f),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        personasDiscord(vm, estado)
+                    }
+                }
+            }
+        } else {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item(key = "cabecera") { CabeceraDiscord(vm, estado) }
+                if (estado != null && (estado.conectado || estado.situacion == "sin_canal")) {
+                    item(key = "mi-voz") { TarjetaMiVoz(vm, estado) }
+                }
+                when {
+                    estado == null || !estado.conectado -> item(key = "sin-canal") { SinCanal(vm, estado) }
+                    else -> {
+                        personasDiscord(vm, estado)
+                        if (estado.personas.isNotEmpty()) {
+                            item(key = "nota") {
+                                Nota(
+                                    "Cambia solo lo que escuchás vos, igual que el volumen de cada persona en Discord.",
+                                    Modifier.fillMaxWidth(),
+                                    centrada = true,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
-        if (estado != null && (estado.conectado || estado.situacion == "sin_canal")) {
-            item(key = "mi-voz") { TarjetaMiVoz(vm, estado) }
+    }
+}
+
+@Composable
+private fun CabeceraDiscord(vm: MezcladoraViewModel, estado: EstadoDiscord?) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        BotonIcono(Iconos.Anterior, "Volver a la mezcladora", vm::cerrarDiscord, color = Texto)
+        Column(Modifier.weight(1f)) {
+            Text("Discord", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            val canal = if (estado != null && estado.conectado) estado.canal else null
+            if (canal != null) Nota(canal)
         }
-        when {
-            estado == null || !estado.conectado -> item { SinCanal(vm, estado) }
-            estado.personas.isEmpty() -> item {
-                Tarjeta { Nota("Estás solo en el canal. Cuando entre alguien, aparece acá.") }
-            }
-            else -> {
-                items(estado.personas, key = { it.id }) { persona -> FilaPersona(vm, persona) }
-                item {
-                    Nota(
-                        "Cambia solo lo que escuchás vos, igual que el volumen de cada persona en Discord.",
-                        Modifier.fillMaxWidth(),
-                        centrada = true,
-                    )
-                }
-            }
+    }
+}
+
+private fun LazyListScope.personasDiscord(vm: MezcladoraViewModel, estado: EstadoDiscord) {
+    if (estado.personas.isEmpty()) {
+        item(key = "solo") {
+            Tarjeta { Nota("Estás solo en el canal. Cuando entre alguien, aparece acá.") }
         }
+    } else {
+        items(estado.personas, key = { it.id }) { persona -> FilaPersona(vm, persona) }
     }
 }
 

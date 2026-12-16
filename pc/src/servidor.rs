@@ -383,6 +383,9 @@ async fn leer_comandos(
                 Some(a) => comandos_medios.send(a).is_ok(),
                 None => true,
             },
+            Some(DelCelu::MediosFuente { id }) => {
+                comandos_medios.send(AccionMedios::ElegirFuente(id)).is_ok()
+            }
             _ => true,
         };
         if !enviado {

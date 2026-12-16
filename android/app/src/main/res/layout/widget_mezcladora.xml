@@ -39,41 +39,51 @@
 
     <ImageView
         android:id="@+id/menos"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:layout_marginStart="6dp"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginStart="4dp"
         android:background="@drawable/widget_boton"
         android:contentDescription="Bajar el volumen de la PC"
-        android:padding="11dp"
+        android:padding="10dp"
         android:src="@drawable/widget_menos" />
 
     <ImageView
         android:id="@+id/mas"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:layout_marginStart="6dp"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginStart="4dp"
         android:background="@drawable/widget_boton"
         android:contentDescription="Subir el volumen de la PC"
-        android:padding="11dp"
+        android:padding="10dp"
         android:src="@drawable/widget_mas" />
 
     <ImageView
         android:id="@+id/silencio"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:layout_marginStart="6dp"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginStart="4dp"
         android:background="@drawable/widget_boton"
         android:contentDescription="Silenciar la PC"
-        android:padding="11dp"
+        android:padding="10dp"
         android:src="@drawable/widget_silencio" />
 
     <ImageView
         android:id="@+id/microfono"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:layout_marginStart="6dp"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginStart="4dp"
         android:background="@drawable/widget_boton"
         android:contentDescription="Apagar o prender el micrófono"
-        android:padding="11dp"
+        android:padding="10dp"
         android:src="@drawable/widget_microfono" />
+
+    <ImageView
+        android:id="@+id/medios"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginStart="4dp"
+        android:background="@drawable/widget_boton"
+        android:contentDescription="Reproducir o pausar en la PC"
+        android:padding="10dp"
+        android:src="@drawable/widget_medios" />
 </LinearLayout>

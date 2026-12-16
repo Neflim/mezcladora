@@ -499,6 +499,10 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
         conexion?.enviar(Mensajes.medios(accion))
     }
 
+    fun elegirFuenteMedios(id: String) {
+        conexion?.enviar(Mensajes.mediosFuente(id))
+    }
+
     fun elegirSalida(id: String) {
         conexion?.enviar(Mensajes.salida(id))
     }

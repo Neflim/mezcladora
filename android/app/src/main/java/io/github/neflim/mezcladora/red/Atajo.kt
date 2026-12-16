@@ -19,16 +19,22 @@ fun nombreDelCelu(context: Context): String =
     Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() }
         ?: Build.MODEL
 
+/** Resultado de un atajo del widget o de un mosaico rápido. */
+data class ResultadoAtajo(val texto: String, val activo: Boolean? = null)
+
 /**
- * Una conexión cortita con la PC para los botones del widget: entra con el emparejamiento de la
- * app, mira cómo está todo, manda el cambio y se va. Bloquea: hay que llamarla fuera del hilo principal.
+ * Una conexión cortita con la PC para los botones del widget y los mosaicos rápidos: entra con el
+ * emparejamiento de la app, mira cómo está todo, manda el cambio y se va. Bloquea: hay que llamarla
+ * fuera del hilo principal.
  */
-fun hacerAtajo(context: Context, accion: String): String {
+fun hacerAtajo(context: Context, accion: String): String = hacerAtajoConEstado(context, accion).texto
+
+fun hacerAtajoConEstado(context: Context, accion: String): ResultadoAtajo {
     val preferencias = context.getSharedPreferences("mezcladora", Context.MODE_PRIVATE)
     val host = preferencias.getString("pc_host", null)
     val token = preferencias.getString("token", null)
     val equipo = preferencias.getString("equipo", null)
-    if (host == null || token == null || equipo == null) return "Abrí la app y conectá la PC"
+    if (host == null || token == null || equipo == null) return ResultadoAtajo("Abrí la app y conectá la PC")
     val puerto = preferencias.getInt("pc_puerto", PUERTO)
     return try {
         Socket().use { s ->
@@ -48,12 +54,15 @@ fun hacerAtajo(context: Context, accion: String): String {
                 val linea = lector.readLine() ?: break
                 when (val mensaje = leerMensaje(linea)) {
                     is DeLaPc.EstadoNuevo -> estado = mensaje.estado
-                    is DeLaPc.PedirCodigo, is DeLaPc.Rechazado -> return "Abrí la app para emparejar el celu"
+                    is DeLaPc.PedirCodigo, is DeLaPc.Rechazado -> {
+                        return ResultadoAtajo("Abrí la app para emparejar el celu")
+                    }
                     else -> Unit
                 }
             }
-            if (estado == null) return "La PC no respondió"
-            val (mensajes, texto) = Atajos.resolver(accion, estado)
+            if (estado == null) return ResultadoAtajo("La PC no respondió")
+            val (mensajes, textoBase) = Atajos.resolver(accion, estado)
+            var texto = textoBase
             if (mensajes.isNotEmpty()) {
                 mensajes.forEach(::enviar)
                 // Esperamos la confirmación del cambio (o un corte breve) antes de cerrar el socket.
@@ -62,18 +71,25 @@ fun hacerAtajo(context: Context, accion: String): String {
                 try {
                     while (System.currentTimeMillis() < finConfirmacion) {
                         val linea = lector.readLine() ?: break
-                        if (leerMensaje(linea) is DeLaPc.EstadoNuevo) break
+                        val respuesta = leerMensaje(linea)
+                        if (accion == Atajos.MEDIOS && respuesta is DeLaPc.Medios) {
+                            respuesta.info?.let {
+                                texto = if (it.reproduciendo) "Reproduciendo" else "En pausa"
+                            }
+                            break
+                        }
+                        if (accion != Atajos.MEDIOS && respuesta is DeLaPc.EstadoNuevo) break
                     }
                 } catch (_: SocketTimeoutException) {
                     // La PC igual recibió el comando.
                 }
             }
-            texto
+            ResultadoAtajo(texto, Atajos.estadoTrasAccion(accion, estado))
         }
     } catch (e: IOException) {
-        "No encuentro la PC. ¿Está prendida y en el mismo Wi-Fi?"
+        ResultadoAtajo("No encuentro la PC. ¿Está prendida y en el mismo Wi-Fi?")
     } catch (e: IllegalArgumentException) {
-        "Abrí la app y conectá la PC"
+        ResultadoAtajo("Abrí la app y conectá la PC")
     }
 }
 

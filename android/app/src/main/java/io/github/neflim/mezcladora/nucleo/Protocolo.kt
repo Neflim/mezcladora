@@ -32,6 +32,9 @@ data class Estado(
     val entradas: List<SalidaAudio> = emptyList(),
 )
 
+/** Un reproductor multimedia abierto en la PC (Spotify, Chrome, YouTube Music…). */
+data class FuenteMedios(val id: String, val app: String, val titulo: String, val activa: Boolean)
+
 /** Lo que suena en la PC (Spotify, YouTube…). `tapa` es la imagen en base64. */
 data class InfoMedios(
     val titulo: String,
@@ -41,13 +44,14 @@ data class InfoMedios(
     val tapa: String?,
     val posicion: Int? = null,
     val duracion: Int? = null,
+    val fuentes: List<FuenteMedios> = emptyList(),
 )
 
-/** La placa de video. Uso y ventilador en %, temperatura en °C, VRAM en MB, potencia en W. */
+/** La placa de video. Uso y ventilador en %, temperatura en °C (si está disponible), VRAM en MB, potencia en W. */
 data class Gpu(
     val nombre: String,
     val uso: Int,
-    val temperatura: Int,
+    val temperatura: Int?,
     val vramUsada: Long,
     val vramTotal: Long,
     val potencia: Int?,
@@ -196,6 +200,16 @@ fun leerMensaje(linea: String): DeLaPc? = try {
         }
         "medios" -> {
             val info = j.optJSONObject("info")?.let {
+                val listaFuentes = it.optJSONArray("fuentes")
+                val fuentes = (0 until (listaFuentes?.length() ?: 0)).map { i ->
+                    val f = listaFuentes!!.getJSONObject(i)
+                    FuenteMedios(
+                        f.getString("id"),
+                        f.optString("app"),
+                        f.optString("titulo"),
+                        f.optBoolean("activa"),
+                    )
+                }
                 InfoMedios(
                     it.optString("titulo"),
                     it.optString("artista"),
@@ -204,6 +218,7 @@ fun leerMensaje(linea: String): DeLaPc? = try {
                     it.textoONulo("tapa"),
                     it.enteroONulo("posicion"),
                     it.enteroONulo("duracion"),
+                    fuentes,
                 )
             }
             DeLaPc.Medios(info)
@@ -213,7 +228,7 @@ fun leerMensaje(linea: String): DeLaPc? = try {
                 Gpu(
                     it.optString("nombre"),
                     it.optInt("uso"),
-                    it.optInt("temperatura"),
+                    it.enteroONulo("temperatura"),
                     it.optLong("vram_usada"),
                     it.optLong("vram_total"),
                     it.enteroONulo("potencia"),
@@ -283,6 +298,8 @@ object Mensajes {
 
     /** `accion`: «play_pausa», «siguiente» o «anterior». */
     fun medios(accion: String): String = JSONObject().put("tipo", "medios").put("accion", accion).toString()
+
+    fun mediosFuente(id: String): String = JSONObject().put("tipo", "medios_fuente").put("id", id).toString()
 }
 
 /** Cómo deja una escena el volumen de algo. */

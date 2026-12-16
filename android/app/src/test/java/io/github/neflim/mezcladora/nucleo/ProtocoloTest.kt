@@ -137,9 +137,25 @@ class ProtocoloTest {
     @Test
     fun leeLosMedios() {
         val linea = """{"tipo":"medios","info":{"titulo":"Canción","artista":"La Banda","app":"Spotify",""" +
-            """"reproduciendo":true,"tapa":"iVBO","posicion":64,"duracion":215}}"""
+            """"reproduciendo":true,"tapa":"iVBO","posicion":64,"duracion":215,"fuentes":[""" +
+            """{"id":"spotify.exe","app":"Spotify","titulo":"Canción","activa":true},""" +
+            """{"id":"chrome.exe","app":"Chrome","titulo":"Video","activa":false}]}}"""
         assertEquals(
-            DeLaPc.Medios(InfoMedios("Canción", "La Banda", "Spotify", true, "iVBO", 64, 215)),
+            DeLaPc.Medios(
+                InfoMedios(
+                    "Canción",
+                    "La Banda",
+                    "Spotify",
+                    true,
+                    "iVBO",
+                    64,
+                    215,
+                    listOf(
+                        FuenteMedios("spotify.exe", "Spotify", "Canción", true),
+                        FuenteMedios("chrome.exe", "Chrome", "Video", false),
+                    ),
+                ),
+            ),
             leerMensaje(linea),
         )
         assertEquals("1:04", formatearTiempo(64))
@@ -150,6 +166,7 @@ class ProtocoloTest {
         ) as DeLaPc.Medios
         assertNull(sinTapa.info!!.tapa)
         assertNull(sinTapa.info!!.duracion)
+        assertTrue(sinTapa.info!!.fuentes.isEmpty())
     }
 
     @Test
@@ -180,9 +197,11 @@ class ProtocoloTest {
         assertNull(g.potencia)
         assertNull(g.ventilador)
 
-        val gpuSinOpcionales = """{"tipo":"rendimiento","cpu":1,"ram_usada":1,"ram_total":2,"gpu":{"nombre":"x",""" +
-            """"uso":1,"temperatura":40,"vram_usada":1,"vram_total":2},"fps":null,"fps_estado":"midiendo"}"""
+        val gpuSinOpcionales = """{"tipo":"rendimiento","cpu":1,"ram_usada":1,"ram_total":2,"gpu":{"nombre":"AMD Radeon RX 7800 XT",""" +
+            """"uso":42,"temperatura":null,"vram_usada":2048,"vram_total":16384},"fps":null,"fps_estado":"midiendo"}"""
         val g2 = (leerMensaje(gpuSinOpcionales) as DeLaPc.RendimientoNuevo).rendimiento.gpu!!
+        assertEquals(42, g2.uso)
+        assertNull(g2.temperatura)
         assertNull(g2.potencia)
         assertNull(g2.ventilador)
     }
@@ -198,6 +217,9 @@ class ProtocoloTest {
         val medios = JSONObject(Mensajes.medios("play_pausa"))
         assertEquals("medios", medios.getString("tipo"))
         assertEquals("play_pausa", medios.getString("accion"))
+        val fuente = JSONObject(Mensajes.mediosFuente("chrome.exe"))
+        assertEquals("medios_fuente", fuente.getString("tipo"))
+        assertEquals("chrome.exe", fuente.getString("id"))
     }
 
     @Test
@@ -282,5 +304,10 @@ class ProtocoloTest {
         val (nada, textoNada) = Atajos.resolver(Atajos.MICROFONO, estadoDePrueba.copy(microfono = null))
         assertTrue(nada.isEmpty())
         assertEquals("La PC no tiene micrófono", textoNada)
+
+        val (play, textoPlay) = Atajos.resolver(Atajos.MEDIOS, estadoDePrueba)
+        assertEquals("medios", JSONObject(play.single()).getString("tipo"))
+        assertEquals("Play / Pausa", textoPlay)
+        assertEquals(true, Atajos.estadoTrasAccion(Atajos.SILENCIO, estadoDePrueba))
     }
 }

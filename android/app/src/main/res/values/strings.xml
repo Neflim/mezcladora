@@ -2,5 +2,7 @@
 <resources>
     <string name="app_name">Mezcladora</string>
     <string name="widget_nombre">Mezcladora</string>
-    <string name="widget_detalle">Volumen general, silencio y micrófono de la PC</string>
+    <string name="widget_detalle">Volumen general, silencio, micrófono y play/pausa de la PC</string>
+    <string name="mosaico_silencio">Silenciar PC</string>
+    <string name="mosaico_microfono">Micrófono PC</string>
 </resources>

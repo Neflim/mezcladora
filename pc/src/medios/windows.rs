@@ -1,6 +1,7 @@
 //! Los controles multimedia de Windows (GlobalSystemMediaTransportControls).
 
 use windows::Media::Control::{
+    GlobalSystemMediaTransportControlsSession as Sesion,
     GlobalSystemMediaTransportControlsSessionManager as Gestor,
     GlobalSystemMediaTransportControlsSessionMediaProperties as Propiedades,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as EstadoReproduccion,
@@ -8,7 +9,7 @@ use windows::Media::Control::{
 use windows::Storage::Streams::DataReader;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
-use super::{AccionMedios, Fuente, InfoMedios, nombre_de_app};
+use super::{AccionMedios, Fuente, FuenteMedios, InfoMedios, nombre_de_app};
 use crate::audio::base64;
 
 /// Las tapas más grandes que esto no se mandan.
@@ -17,6 +18,8 @@ const INTENTOS_TAPA: u8 = 3;
 
 pub struct Gsmtc {
     gestor: Gestor,
+    /// Si el usuario eligió un reproductor puntual (su `SourceAppUserModelId`).
+    elegida: Option<String>,
     /// La tapa ya leída para «título + artista» (y cuántos intentos se hicieron si todavía no cargaba).
     tapa: Option<(String, Option<String>, u8)>,
 }
@@ -25,7 +28,62 @@ impl Gsmtc {
     pub fn new() -> windows::core::Result<Self> {
         unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
         let gestor = Gestor::RequestAsync()?.join()?;
-        Ok(Self { gestor, tapa: None })
+        Ok(Self {
+            gestor,
+            elegida: None,
+            tapa: None,
+        })
+    }
+
+    fn sesiones_validas(&self) -> Vec<(String, Sesion, Propiedades, String)> {
+        let mut salida = Vec::new();
+        let Ok(lista) = self.gestor.GetSessions() else {
+            return salida;
+        };
+        let cantidad = lista.Size().unwrap_or(0);
+        for i in 0..cantidad {
+            let Ok(sesion) = lista.GetAt(i) else {
+                continue;
+            };
+            let Ok(propiedades) = sesion
+                .TryGetMediaPropertiesAsync()
+                .and_then(|p| p.join())
+            else {
+                continue;
+            };
+            let Ok(titulo) = propiedades.Title().map(|t| t.to_string_lossy()) else {
+                continue;
+            };
+            if titulo.trim().is_empty() {
+                continue;
+            }
+            let id = sesion
+                .SourceAppUserModelId()
+                .map(|a| a.to_string_lossy())
+                .unwrap_or_default();
+            if id.is_empty() || salida.iter().any(|(existente, _, _, _)| existente == &id) {
+                continue;
+            }
+            salida.push((id, sesion, propiedades, titulo));
+        }
+        salida
+    }
+
+    fn sesion_objetivo(&self) -> Option<Sesion> {
+        if let Some(elegida) = &self.elegida
+            && let Ok(lista) = self.gestor.GetSessions()
+        {
+            let cantidad = lista.Size().unwrap_or(0);
+            for i in 0..cantidad {
+                if let Ok(sesion) = lista.GetAt(i)
+                    && let Ok(id) = sesion.SourceAppUserModelId()
+                    && id.to_string_lossy() == *elegida
+                {
+                    return Some(sesion);
+                }
+            }
+        }
+        self.gestor.GetCurrentSession().ok()
     }
 
     fn tapa(&mut self, clave: &str, propiedades: &Propiedades) -> Option<String> {
@@ -63,32 +121,47 @@ fn leer_tapa(propiedades: &Propiedades) -> Option<String> {
 
 impl Fuente for Gsmtc {
     fn leer(&mut self) -> Option<InfoMedios> {
-        let Ok(sesion) = self.gestor.GetCurrentSession() else {
-            self.tapa = None;
-            return None;
-        };
-        let Ok(propiedades) = sesion.TryGetMediaPropertiesAsync().and_then(|p| p.join()) else {
-            self.tapa = None;
-            return None;
-        };
-        let Ok(titulo) = propiedades.Title().map(|t| t.to_string_lossy()) else {
-            self.tapa = None;
-            return None;
-        };
-        if titulo.trim().is_empty() {
+        let sesiones = self.sesiones_validas();
+        if sesiones.is_empty() {
+            self.elegida = None;
             self.tapa = None;
             return None;
         }
+        let actual_windows = self
+            .gestor
+            .GetCurrentSession()
+            .ok()
+            .and_then(|s| s.SourceAppUserModelId().ok())
+            .map(|a| a.to_string_lossy());
+        let indice = self
+            .elegida
+            .as_ref()
+            .and_then(|id| sesiones.iter().position(|(s_id, _, _, _)| s_id == id))
+            .or_else(|| {
+                self.elegida = None;
+                actual_windows
+                    .as_ref()
+                    .and_then(|id| sesiones.iter().position(|(s_id, _, _, _)| s_id == id))
+            })
+            .unwrap_or(0);
+
+        let fuentes: Vec<FuenteMedios> = sesiones
+            .iter()
+            .enumerate()
+            .map(|(i, (id, _, _, titulo))| FuenteMedios {
+                id: id.clone(),
+                app: nombre_de_app(id),
+                titulo: titulo.clone(),
+                activa: i == indice,
+            })
+            .collect();
+
+        let (id, sesion, propiedades, titulo) = &sesiones[indice];
         let artista = propiedades
             .Artist()
             .map(|a| a.to_string_lossy())
             .unwrap_or_default();
-        let app = nombre_de_app(
-            &sesion
-                .SourceAppUserModelId()
-                .map(|a| a.to_string_lossy())
-                .unwrap_or_default(),
-        );
+        let app = nombre_de_app(id);
         let reproduciendo = sesion
             .GetPlaybackInfo()
             .and_then(|info| info.PlaybackStatus())
@@ -111,27 +184,33 @@ impl Fuente for Gsmtc {
                 ))
             })
             .map_or((None, None), |(p, d)| (Some(p), Some(d)));
-        let tapa = self.tapa(&format!("{titulo}\u{1}{artista}"), &propiedades);
+        let clave_tapa = format!("{id}\u{1}{titulo}\u{1}{artista}");
+        let tapa = self.tapa(&clave_tapa, propiedades);
         Some(InfoMedios {
-            titulo,
+            titulo: titulo.clone(),
             artista,
             app,
             reproduciendo,
             tapa,
             posicion,
             duracion,
+            fuentes,
         })
     }
 
     fn hacer(&mut self, accion: AccionMedios) {
-        let Ok(sesion) = self.gestor.GetCurrentSession() else {
+        if let AccionMedios::ElegirFuente(id) = accion {
+            self.elegida = (!id.is_empty()).then_some(id);
+            return;
+        }
+        let Some(sesion) = self.sesion_objetivo() else {
             return;
         };
         let pedido = match accion {
             AccionMedios::PlayPausa => sesion.TryTogglePlayPauseAsync(),
             AccionMedios::Siguiente => sesion.TrySkipNextAsync(),
             AccionMedios::Anterior => sesion.TrySkipPreviousAsync(),
-            AccionMedios::Despertar => return,
+            AccionMedios::ElegirFuente(_) | AccionMedios::Despertar => return,
         };
         if let Ok(pedido) = pedido {
             let _ = pedido.join();

@@ -2,6 +2,22 @@
 
 Qué cambió en cada versión de la Mezcladora. Lo más nuevo va arriba.
 
+## 0.5.0 (15/12/2026)
+
+Soporte para placas AMD e Intel, selector de reproductores multimedia, mosaicos rápidos, Play/Pausa en el widget y modo horizontal en 2 columnas.
+
+- **Placas de video AMD, Intel y cualquier GPU DirectX (`pc/src/rendimiento/gpu.rs`)**:
+  - Cuando no hay placa NVIDIA/NVML, la PC detecta automáticamente la GPU principal vía DXGI (`dxgi.dll`), mide el uso real por motor y la VRAM usada en todo el sistema vía PDH (`pdh.dll`, igual que el Administrador de tareas) y, en placas AMD, intenta leer la temperatura vía `atiadlxx.dll` (OverdriveN).
+  - La temperatura pasó a ser opcional en el protocolo (`temperatura: null` si el driver no la expone) para soportar cualquier GPU sin mostrar «0°C».
+- **Selector de reproductores en Medios (`GetSessions()`)**:
+  - Cuando hay varios reproductores abiertos en Windows (por ejemplo, Spotify, YouTube Music y un video en Chrome), aparecen chips para elegir cuál controlar desde el celu sin tocar la PC.
+- **Mosaicos rápidos en Android (Quick Settings Tiles)**:
+  - Nuevos mosaicos **«Silenciar PC»** y **«Micrófono PC»** para agregar a la barra de ajustes rápidos de Android y usarlos desde cualquier app.
+- **Widget con Play/Pausa**:
+  - Se sumó el botón de reproducir/pausar al widget de la pantalla de inicio, junto a subir/bajar volumen, silencio y micrófono.
+- **Modo horizontal / tablet en 2 columnas («Stream Deck»)**:
+  - En pantallas anchas (`>= 600 dp`, celular acostado o tablet), la Mezcladora, Rendimiento y Discord se acomodan automáticamente en 2 columnas independientes (controles a la izquierda, apps/procesos/personas a la derecha).
+
 ## 0.4.0 (15/12/2026)
 
 Nuevas funciones para volver la Mezcladora mucho más completa en el día a día.

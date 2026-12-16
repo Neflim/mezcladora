@@ -9,6 +9,7 @@ object Atajos {
     const val MAS = "mas"
     const val SILENCIO = "silencio"
     const val MICROFONO = "microfono"
+    const val MEDIOS = "medios"
 
     /** Cuánto cambia el volumen general cada toque. */
     private const val PASO = 0.1f
@@ -39,7 +40,15 @@ object Atajos {
                 listOf(Mensajes.silencio(ID_MICROFONO, silencio)) to
                     if (silencio) "Micrófono apagado" else "Micrófono activado"
             }
+            MEDIOS -> listOf(Mensajes.medios("play_pausa")) to "Play / Pausa"
             else -> emptyList<String>() to ""
         }
+    }
+
+    /** Si el mosaico rápido (silencio o micrófono) queda activado (`true`) después del toque. */
+    fun estadoTrasAccion(accion: String, estado: Estado): Boolean? = when (accion) {
+        SILENCIO -> estado.general?.let { !it.silencio }
+        MICROFONO -> estado.microfono?.let { !it.silencio }
+        else -> null
     }
 }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -67,7 +69,7 @@ private fun resumen(r: Rendimiento): String {
     r.fps?.let { partes += "${it.valor} FPS" }
     r.gpu?.let {
         partes += "GPU ${it.uso}%"
-        partes += "${it.temperatura}°C"
+        it.temperatura?.let { temp -> partes += "${temp}°C" }
     }
     partes += "CPU ${r.cpu}%"
     if (r.gpu == null) partes += "RAM ${gb(r.ramUsada)}"
@@ -101,52 +103,97 @@ fun TarjetaRendimiento(vm: MezcladoraViewModel, r: Rendimiento) {
 @Composable
 fun PantallaRendimiento(vm: MezcladoraViewModel) {
     val r = vm.rendimiento
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BotonIcono(Iconos.Anterior, "Volver a la mezcladora", vm::volver, color = Texto)
-                Column(Modifier.weight(1f)) {
-                    Text("Rendimiento", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Nota(vm.estado?.pc?.ifBlank { null } ?: "PC")
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (maxWidth >= 600.dp && r != null) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 6.dp)) {
+                    CabeceraRendimiento(vm)
+                }
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    LazyColumn(
+                        Modifier.weight(1f),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        tarjetasGraficos(r)
+                    }
+                    LazyColumn(
+                        Modifier.weight(1f),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        tarjetasSistema(r)
+                    }
                 }
             }
-        }
-        if (r == null) {
-            item { Nota("Esperando los datos de la PC…", Modifier.fillMaxWidth(), centrada = true) }
-            return@LazyColumn
-        }
-        item { TarjetaFps(r) }
-        item {
-            val gpu = r.gpu
-            if (gpu != null) {
-                TarjetaGpu(gpu)
-            } else {
-                Tarjeta {
-                    Titulo("Placa de video")
-                    Nota("No encontré una placa NVIDIA. Los datos de la placa salen del driver de NVIDIA.")
+        } else {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item(key = "cabecera") { CabeceraRendimiento(vm) }
+                if (r == null) {
+                    item(key = "esperando") {
+                        Nota("Esperando los datos de la PC…", Modifier.fillMaxWidth(), centrada = true)
+                    }
+                    return@LazyColumn
                 }
+                tarjetasGraficos(r)
+                tarjetasSistema(r)
             }
         }
-        item {
-            Tarjeta(Modifier.testTag("cpu")) {
-                Titulo("Procesador")
-                Medida("Uso", "${r.cpu}%", r.cpu / 100f)
+    }
+}
+
+@Composable
+private fun CabeceraRendimiento(vm: MezcladoraViewModel) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        BotonIcono(Iconos.Anterior, "Volver a la mezcladora", vm::volver, color = Texto)
+        Column(Modifier.weight(1f)) {
+            Text("Rendimiento", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Nota(vm.estado?.pc?.ifBlank { null } ?: "PC")
+        }
+    }
+}
+
+private fun LazyListScope.tarjetasGraficos(r: Rendimiento) {
+    item(key = "fps") { TarjetaFps(r) }
+    item(key = "gpu") {
+        val gpu = r.gpu
+        if (gpu != null) {
+            TarjetaGpu(gpu)
+        } else {
+            Tarjeta {
+                Titulo("Placa de video")
+                Nota("No encontré una placa de video dedicada o compatible en esta PC.")
             }
         }
-        item(key = "ram") {
-            Tarjeta(Modifier.testTag("ram")) {
-                Titulo("Memoria RAM")
-                val total = r.ramTotal.coerceAtLeast(1)
-                Medida("En uso", "${gb(r.ramUsada)} de ${gb(r.ramTotal)}", r.ramUsada.toFloat() / total)
-            }
+    }
+}
+
+private fun LazyListScope.tarjetasSistema(r: Rendimiento) {
+    item(key = "cpu") {
+        Tarjeta(Modifier.testTag("cpu")) {
+            Titulo("Procesador")
+            Medida("Uso", "${r.cpu}%", r.cpu / 100f)
         }
-        if (r.procesos.isNotEmpty()) {
-            item(key = "procesos") { TarjetaProcesos(r) }
+    }
+    item(key = "ram") {
+        Tarjeta(Modifier.testTag("ram")) {
+            Titulo("Memoria RAM")
+            val total = r.ramTotal.coerceAtLeast(1)
+            Medida("En uso", "${gb(r.ramUsada)} de ${gb(r.ramTotal)}", r.ramUsada.toFloat() / total)
         }
+    }
+    if (r.procesos.isNotEmpty()) {
+        item(key = "procesos") { TarjetaProcesos(r) }
     }
 }
 
@@ -274,7 +321,9 @@ private fun TarjetaGpu(gpu: Gpu) {
             overflow = TextOverflow.Ellipsis,
         )
         Medida("Uso", "${gpu.uso}%", gpu.uso / 100f)
-        Medida("Temperatura", "${gpu.temperatura}°C", gpu.temperatura / 100f, colorTemperatura(gpu.temperatura))
+        gpu.temperatura?.let { temp ->
+            Medida("Temperatura", "${temp}°C", temp / 100f, colorTemperatura(temp))
+        }
         val total = gpu.vramTotal.coerceAtLeast(1)
         Medida(
             "Memoria de video",

@@ -111,7 +111,7 @@ impl Nvml {
     pub fn leer(&self) -> Gpu {
         unsafe {
             let mut temperatura = 0u32;
-            let _ = (self.temperatura)(self.dispositivo, SENSOR_GPU, &mut temperatura);
+            let tiene_temp = (self.temperatura)(self.dispositivo, SENSOR_GPU, &mut temperatura) == OK;
             let mut uso = Utilizacion::default();
             let _ = (self.uso)(self.dispositivo, &mut uso);
             let mut memoria = Memoria::default();
@@ -124,7 +124,7 @@ impl Nvml {
             Gpu {
                 nombre: self.nombre.clone(),
                 uso: uso.gpu.min(100),
-                temperatura,
+                temperatura: tiene_temp.then_some(temperatura),
                 vram_usada: memoria.usada / 1_048_576,
                 vram_total: memoria.total / 1_048_576,
                 // NVML da milliwatts.

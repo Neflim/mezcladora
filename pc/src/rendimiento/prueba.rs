@@ -27,7 +27,7 @@ impl Fuente for Prueba {
             gpu: Some(Gpu {
                 nombre: "NVIDIA GeForce RTX 5060 (de prueba)".into(),
                 uso: (60.0 + onda(0.5) * 35.0) as u32,
-                temperatura: (58.0 + onda(0.2) * 10.0) as u32,
+                temperatura: Some((58.0 + onda(0.2) * 10.0) as u32),
                 vram_usada: 5_200,
                 vram_total: 8_192,
                 potencia: Some(120),

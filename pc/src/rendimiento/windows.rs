@@ -5,13 +5,40 @@ use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTAT
 use windows::Win32::System::Threading::GetSystemTimes;
 
 use super::fps::Medidor;
+use super::gpu::GpuWindows;
 use super::nvml::Nvml;
 use super::procesos::MedidorProcesos;
-use super::{Fuente, Rendimiento, uso_cpu};
+use super::{Fuente, Gpu, Rendimiento, uso_cpu};
+
+enum LectorGpu {
+    Nvidia(Nvml),
+    Generica(GpuWindows),
+}
+
+impl LectorGpu {
+    fn cargar() -> Option<Self> {
+        Nvml::cargar()
+            .map(Self::Nvidia)
+            .or_else(|| GpuWindows::cargar().map(Self::Generica))
+    }
+
+    fn reiniciar(&self) {
+        if let Self::Generica(g) = self {
+            g.reiniciar();
+        }
+    }
+
+    fn leer(&mut self) -> Gpu {
+        match self {
+            Self::Nvidia(n) => n.leer(),
+            Self::Generica(g) => g.leer(),
+        }
+    }
+}
 
 pub struct Windows {
     cpu_antes: Option<(u64, u64, u64)>,
-    nvml: Option<Nvml>,
+    gpu: Option<LectorGpu>,
     fps: Medidor,
     procesos: MedidorProcesos,
 }
@@ -20,7 +47,7 @@ impl Windows {
     pub fn new() -> Self {
         Self {
             cpu_antes: tiempos_cpu(),
-            nvml: Nvml::cargar(),
+            gpu: LectorGpu::cargar(),
             fps: Medidor::iniciar(),
             procesos: MedidorProcesos::new(),
         }
@@ -59,6 +86,9 @@ impl Fuente for Windows {
         if activo {
             self.cpu_antes = tiempos_cpu();
             self.procesos.reiniciar();
+            if let Some(gpu) = &self.gpu {
+                gpu.reiniciar();
+            }
         } else {
             self.procesos.limpiar();
         }
@@ -84,7 +114,7 @@ impl Fuente for Windows {
             cpu,
             ram_usada,
             ram_total,
-            gpu: self.nvml.as_ref().map(Nvml::leer),
+            gpu: self.gpu.as_mut().map(LectorGpu::leer),
             fps,
             fps_estado,
             procesos,

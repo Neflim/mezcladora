@@ -14,6 +14,15 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tokio::sync::watch;
 
+/// Un reproductor multimedia abierto en la PC (Spotify, YouTube en Chrome, YT Music…).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FuenteMedios {
+    pub id: String,
+    pub app: String,
+    pub titulo: String,
+    pub activa: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct InfoMedios {
     pub titulo: String,
@@ -27,13 +36,17 @@ pub struct InfoMedios {
     pub posicion: Option<u32>,
     /// Duración total en segundos.
     pub duracion: Option<u32>,
+    /// Todos los reproductores abiertos en la PC, para poder elegir cuál controlar.
+    pub fuentes: Vec<FuenteMedios>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum AccionMedios {
     PlayPausa,
     Siguiente,
     Anterior,
+    /// Elegir qué reproductor controlar cuando hay varios abiertos.
+    ElegirFuente(String),
     /// Se conectó un celu: leer enseguida sin esperar al próximo segundo.
     Despertar,
 }
@@ -61,6 +74,10 @@ pub fn nombre_de_app(identificador: &str) -> String {
     let minusculas = identificador.to_lowercase();
     let conocidas = [
         ("spotify", "Spotify"),
+        ("youtubemusic", "YouTube Music"),
+        ("youtube music", "YouTube Music"),
+        ("tidal", "TIDAL"),
+        ("applemusic", "Apple Music"),
         ("chrome", "Chrome"),
         ("msedge", "Edge"),
         ("firefox", "Firefox"),
@@ -120,6 +137,9 @@ pub fn correr(
         }
         match comandos.recv_timeout(Duration::from_secs(1)) {
             Ok(AccionMedios::Despertar) => {}
+            Ok(AccionMedios::ElegirFuente(id)) => {
+                fuente.hacer(AccionMedios::ElegirFuente(id));
+            }
             Ok(accion) => {
                 fuente.hacer(accion);
                 // La app tarda un ratito en cambiar de canción o estado; si llegan más toques seguidos, se atienden ya.

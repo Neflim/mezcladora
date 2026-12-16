@@ -36,5 +36,28 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_mezcladora_info" />
         </receiver>
+
+        <!-- Mosaicos rápidos en la barra de ajustes rápidos (silenciar PC y micrófono). -->
+        <service
+            android:name=".widget.MosaicoSilencio"
+            android:exported="true"
+            android:icon="@drawable/widget_silencio"
+            android:label="@string/mosaico_silencio"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".widget.MosaicoMicrofono"
+            android:exported="true"
+            android:icon="@drawable/widget_microfono"
+            android:label="@string/mosaico_microfono"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>
