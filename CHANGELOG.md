@@ -2,6 +2,24 @@
 
 Qué cambió en cada versión de la Mezcladora. Lo más nuevo va arriba.
 
+## 0.4.0 (15/12/2026)
+
+Nuevas funciones para volver la Mezcladora mucho más completa en el día a día.
+
+- **Qué consume más en la PC (Top procesos de CPU y RAM)**:
+  - Nuevo lector en Windows vía `NtQuerySystemInformation` (en una sola llamada, incluyendo procesos protegidos y juegos con anti-cheat) que agrupa subprocesos por programa con nombre amigable y mide su CPU% y RAM privada (igual que el Administrador de tareas).
+  - Nueva tarjeta «Qué consume más» en la pantalla de **Rendimiento** con selector instantáneo **CPU / RAM**, top 5 programas y barras de consumo.
+- **Discord: silenciarme y ensordecerme**:
+  - Botones directos de **Silenciarme** y **Ensordecerme** en la pantalla de Discord (`GET_VOICE_SETTINGS` / `SET_VOICE_SETTINGS` / `VOICE_SETTINGS_UPDATE`), con estado visible también desde la tarjeta principal.
+- **Selector de micrófono de entrada (+ Escenas)**:
+  - Elegí entre varios micrófonos conectados («Entra por») directo desde la tarjeta de Micrófono, y guardá también la entrada elegida dentro de cada Escena.
+- **Barra de progreso y tiempo en Medios**:
+  - Muestra el avance y duración (`1:04 / 3:35`) de la canción o video actual usando `GetTimelineProperties()` de Windows.
+- **Múltiples PCs sin volver a emparejar**:
+  - Tokens guardados por PC (con migración automática del emparejamiento previo) y sección «PCs guardadas» en la pantalla de conexión para cambiar de compu de un toque.
+- **Modo escritorio (pantalla siempre encendida)**:
+  - Nuevo botón en la cabecera para mantener la pantalla del celu encendida (`FLAG_KEEP_SCREEN_ON`) cuando lo dejás apoyado en el escritorio como panel de control.
+
 ## 0.3.1 (15/12/2026)
 
 Auditoría completa, correcciones de bugs, seguridad y optimizaciones en PC, Android, scripts y CI/CD.

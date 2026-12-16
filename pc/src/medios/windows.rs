@@ -93,6 +93,24 @@ impl Fuente for Gsmtc {
             .GetPlaybackInfo()
             .and_then(|info| info.PlaybackStatus())
             .is_ok_and(|estado| estado == EstadoReproduccion::Playing);
+        let (posicion, duracion) = sesion
+            .GetTimelineProperties()
+            .ok()
+            .and_then(|t| {
+                let inicio = t.StartTime().ok()?.Duration;
+                let fin = t.EndTime().ok()?.Duration;
+                let pos = t.Position().ok()?.Duration;
+                let largo = fin.saturating_sub(inicio);
+                if largo <= 0 {
+                    return None;
+                }
+                let transcurrido = pos.saturating_sub(inicio).clamp(0, largo);
+                Some((
+                    (transcurrido / 10_000_000) as u32,
+                    (largo / 10_000_000) as u32,
+                ))
+            })
+            .map_or((None, None), |(p, d)| (Some(p), Some(d)));
         let tapa = self.tapa(&format!("{titulo}\u{1}{artista}"), &propiedades);
         Some(InfoMedios {
             titulo,
@@ -100,6 +118,8 @@ impl Fuente for Gsmtc {
             app,
             reproduciendo,
             tapa,
+            posicion,
+            duracion,
         })
     }
 

@@ -90,6 +90,10 @@ class ProtocoloTest {
         assertEquals("discord_volumen", v.getString("tipo"))
         assertEquals(200, v.getInt("valor"))
         assertTrue(JSONObject(Mensajes.discordSilencio("2", true)).getBoolean("valor"))
+        val yo = JSONObject(Mensajes.discordYo(silencio = true, ensordecido = false))
+        assertEquals("discord_yo", yo.getString("tipo"))
+        assertTrue(yo.getBoolean("silencio"))
+        assertEquals(false, yo.getBoolean("ensordecido"))
         assertEquals("discord_reintentar", JSONObject(Mensajes.discordReintentar()).getString("tipo"))
     }
 
@@ -115,12 +119,16 @@ class ProtocoloTest {
         val linea = """{"tipo":"estado","pc":"vm","general":{"volumen":0.6,"silencio":false},""" +
             """"microfono":{"volumen":0.8,"silencio":false},"salidas":[""" +
             """{"id":"parlantes","nombre":"Parlantes (Realtek)","activa":true},""" +
-            """{"id":"auriculares","nombre":"Auriculares (USB)","activa":false}],""" +
+            """{"id":"auriculares","nombre":"Auriculares (USB)","activa":false}],"entradas":[""" +
+            """{"id":"mic-usb","nombre":"Micrófono USB","activa":true},""" +
+            """{"id":"mic-hd","nombre":"Auriculares (Mic)","activa":false}],""" +
             """"apps":[{"id":"discord.exe","nombre":"Discord","volumen":1.0,"silencio":false}]}"""
         val e = (leerMensaje(linea) as DeLaPc.EstadoNuevo).estado
         assertEquals(Control(0.8f, false), e.microfono)
         assertEquals(SalidaAudio("auriculares", "Auriculares (USB)", false), e.salidas[1])
         assertTrue(e.salidas[0].activa)
+        assertEquals(SalidaAudio("mic-usb", "Micrófono USB", true), e.entradas[0])
+        assertEquals(SalidaAudio("mic-hd", "Auriculares (Mic)", false), e.entradas[1])
 
         val niveles = leerMensaje("""{"tipo":"niveles","general":0.453,"microfono":0.8,"apps":{}}""")
         assertEquals(0.8f, (niveles as DeLaPc.Niveles).microfono, 0.0001f)
@@ -129,16 +137,19 @@ class ProtocoloTest {
     @Test
     fun leeLosMedios() {
         val linea = """{"tipo":"medios","info":{"titulo":"Canción","artista":"La Banda","app":"Spotify",""" +
-            """"reproduciendo":true,"tapa":"iVBO"}}"""
+            """"reproduciendo":true,"tapa":"iVBO","posicion":64,"duracion":215}}"""
         assertEquals(
-            DeLaPc.Medios(InfoMedios("Canción", "La Banda", "Spotify", true, "iVBO")),
+            DeLaPc.Medios(InfoMedios("Canción", "La Banda", "Spotify", true, "iVBO", 64, 215)),
             leerMensaje(linea),
         )
+        assertEquals("1:04", formatearTiempo(64))
+        assertEquals("1:01:05", formatearTiempo(3665))
         assertEquals(DeLaPc.Medios(null), leerMensaje("""{"tipo":"medios","info":null}"""))
         val sinTapa = leerMensaje(
             """{"tipo":"medios","info":{"titulo":"a","artista":"","app":"Chrome","reproduciendo":false,"tapa":null}}""",
         ) as DeLaPc.Medios
         assertNull(sinTapa.info!!.tapa)
+        assertNull(sinTapa.info!!.duracion)
     }
 
     @Test
@@ -146,13 +157,14 @@ class ProtocoloTest {
         val linea = """{"tipo":"rendimiento","cpu":57.0,"ram_usada":9800,"ram_total":16000,"gpu":""" +
             """{"nombre":"NVIDIA GeForce RTX 5060","uso":94,"temperatura":65,"vram_usada":5200,""" +
             """"vram_total":8192,"potencia":120,"ventilador":45},"fps":{"app":"Juego","valor":133.0},""" +
-            """"fps_estado":"midiendo"}"""
+            """"fps_estado":"midiendo","procesos":[{"nombre":"Juego","cpu":32.5,"ram":3400},{"nombre":"Chrome","cpu":4.0,"ram":2100}]}"""
         val r = (leerMensaje(linea) as DeLaPc.RendimientoNuevo).rendimiento
         assertEquals(57, r.cpu)
         assertEquals(16000L, r.ramTotal)
         assertEquals(Gpu("NVIDIA GeForce RTX 5060", 94, 65, 5200, 8192, 120, 45), r.gpu)
         assertEquals(Fps("Juego", 133), r.fps)
         assertEquals("midiendo", r.fpsEstado)
+        assertEquals(listOf(Proceso("Juego", 32.5f, 3400), Proceso("Chrome", 4.0f, 2100)), r.procesos)
 
         val sinGpu = """{"tipo":"rendimiento","cpu":3.4,"ram_usada":1,"ram_total":2,"gpu":null,"fps":null,""" +
             """"fps_estado":"sin_permiso"}"""
@@ -180,9 +192,23 @@ class ProtocoloTest {
         val salida = JSONObject(Mensajes.salida("auriculares"))
         assertEquals("salida", salida.getString("tipo"))
         assertEquals("auriculares", salida.getString("id"))
+        val entrada = JSONObject(Mensajes.entrada("mic-usb"))
+        assertEquals("entrada", entrada.getString("tipo"))
+        assertEquals("mic-usb", entrada.getString("id"))
         val medios = JSONObject(Mensajes.medios("play_pausa"))
         assertEquals("medios", medios.getString("tipo"))
         assertEquals("play_pausa", medios.getString("accion"))
+    }
+
+    @Test
+    fun guardaTokensYPcsMultiples() {
+        val tokens = mapOf("ESCRITORIO" to "tok1", "NOTEBOOK" to "tok2")
+        assertEquals(tokens, TokensPc.leer(TokensPc.escribir(tokens)))
+        assertTrue(TokensPc.leer("roto").isEmpty())
+
+        val pcs = listOf(PcGuardada("ESCRITORIO", "192.168.0.10", 47800), PcGuardada("NOTEBOOK", "192.168.0.20", 47800))
+        assertEquals(pcs, PcsGuardadas.leer(PcsGuardadas.escribir(pcs)))
+        assertTrue(PcsGuardadas.leer("roto").isEmpty())
     }
 
     private val estadoDePrueba = Estado(

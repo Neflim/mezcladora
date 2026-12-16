@@ -31,6 +31,11 @@ pub enum ComandoDiscord {
         id: String,
         valor: bool,
     },
+    /// Cambiar tu propio estado de silencio o ensordecido.
+    Yo {
+        silencio: Option<bool>,
+        ensordecido: Option<bool>,
+    },
     /// Volver a intentar después de un error (por ejemplo, si se rechazó el cartel).
     Reintentar,
 }
@@ -204,6 +209,10 @@ fn sesion(
             let pedido = match comando {
                 ComandoDiscord::Volumen { id, valor } => s.volumen(&id, valor),
                 ComandoDiscord::Silencio { id, valor } => s.silencio(&id, valor),
+                ComandoDiscord::Yo {
+                    silencio,
+                    ensordecido,
+                } => s.mi_voz(silencio, ensordecido),
                 ComandoDiscord::Reintentar => return Fin::Reintentar,
             };
             if let Some(v) = pedido

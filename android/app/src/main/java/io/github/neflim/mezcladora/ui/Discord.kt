@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -44,7 +45,12 @@ private val ColorDiscord = Color(0xFF5865F2)
 private fun descripcion(e: EstadoDiscord): String = when {
     e.conectado -> {
         val cuantos = if (e.personas.size == 1) "1 persona" else "${e.personas.size} personas"
-        "${e.canal ?: "Canal de voz"} · $cuantos"
+        val estadoPropio = when {
+            e.ensordecido -> " · Ensordecido"
+            e.miSilencio -> " · Silenciado"
+            else -> ""
+        }
+        "${e.canal ?: "Canal de voz"} · $cuantos$estadoPropio"
     }
     e.mensaje.isNotBlank() -> e.mensaje
     e.situacion == "autorizando" -> "Conectando con Discord…"
@@ -95,6 +101,9 @@ fun PantallaDiscord(vm: MezcladoraViewModel) {
                 }
             }
         }
+        if (estado != null && (estado.conectado || estado.situacion == "sin_canal")) {
+            item(key = "mi-voz") { TarjetaMiVoz(vm, estado) }
+        }
         when {
             estado == null || !estado.conectado -> item { SinCanal(vm, estado) }
             estado.personas.isEmpty() -> item {
@@ -111,6 +120,58 @@ fun PantallaDiscord(vm: MezcladoraViewModel) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TarjetaMiVoz(vm: MezcladoraViewModel, estado: EstadoDiscord) {
+    Tarjeta {
+        Titulo("Tu audio en Discord")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BotonVoz(
+                icono = if (estado.miSilencio) Iconos.MicrofonoApagado else Iconos.Microfono,
+                texto = if (estado.miSilencio) "Silenciado" else "Silenciarme",
+                activo = estado.miSilencio,
+                etiqueta = "discord-mi-silencio",
+                modifier = Modifier.weight(1f),
+            ) { vm.silenciarmeDiscord(!estado.miSilencio) }
+            BotonVoz(
+                icono = if (estado.ensordecido) Iconos.AuricularesApagados else Iconos.Auriculares,
+                texto = if (estado.ensordecido) "Ensordecido" else "Ensordecerme",
+                activo = estado.ensordecido,
+                etiqueta = "discord-ensordecido",
+                modifier = Modifier.weight(1f),
+            ) { vm.ensordecermeDiscord(!estado.ensordecido) }
+        }
+    }
+}
+
+@Composable
+private fun BotonVoz(
+    icono: androidx.compose.ui.graphics.vector.ImageVector,
+    texto: String,
+    activo: Boolean,
+    etiqueta: String,
+    modifier: Modifier = Modifier,
+    alTocar: () -> Unit,
+) {
+    val forma = RoundedCornerShape(12.dp)
+    val fondo = if (activo) Color(0xFF2B1417) else Color(0xFF191919)
+    val borde = if (activo) Rojo else Color(0xFF2C2C2C)
+    val tinta = if (activo) Rojo else Texto
+    Row(
+        modifier
+            .clip(forma)
+            .background(fondo)
+            .border(1.dp, borde, forma)
+            .clickable(onClick = alTocar)
+            .testTag(etiqueta)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    ) {
+        Icon(icono, null, Modifier.size(18.dp), tint = tinta)
+        Text(texto, color = tinta, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 

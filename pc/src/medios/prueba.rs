@@ -24,6 +24,8 @@ impl Fuente for Prueba {
             app: "Spotify".into(),
             reproduciendo: self.reproduciendo,
             tapa: None,
+            posicion: Some(64),
+            duracion: Some(215),
         })
     }
 

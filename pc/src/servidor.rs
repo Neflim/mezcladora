@@ -365,10 +365,20 @@ async fn leer_comandos(
             Some(DelCelu::DiscordSilencio { id, valor }) => comandos_discord
                 .send(ComandoDiscord::Silencio { id, valor })
                 .is_ok(),
+            Some(DelCelu::DiscordYo {
+                silencio,
+                ensordecido,
+            }) => comandos_discord
+                .send(ComandoDiscord::Yo {
+                    silencio,
+                    ensordecido,
+                })
+                .is_ok(),
             Some(DelCelu::DiscordReintentar) => {
                 comandos_discord.send(ComandoDiscord::Reintentar).is_ok()
             }
             Some(DelCelu::Salida { id }) => comandos.send(Comando::ElegirSalida { id }).is_ok(),
+            Some(DelCelu::Entrada { id }) => comandos.send(Comando::ElegirEntrada { id }).is_ok(),
             Some(DelCelu::Medios { accion }) => match AccionMedios::desde(&accion) {
                 Some(a) => comandos_medios.send(a).is_ok(),
                 None => true,

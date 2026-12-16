@@ -6,12 +6,14 @@ use windows::Win32::System::Threading::GetSystemTimes;
 
 use super::fps::Medidor;
 use super::nvml::Nvml;
+use super::procesos::MedidorProcesos;
 use super::{Fuente, Rendimiento, uso_cpu};
 
 pub struct Windows {
     cpu_antes: Option<(u64, u64, u64)>,
     nvml: Option<Nvml>,
     fps: Medidor,
+    procesos: MedidorProcesos,
 }
 
 impl Windows {
@@ -20,6 +22,7 @@ impl Windows {
             cpu_antes: tiempos_cpu(),
             nvml: Nvml::cargar(),
             fps: Medidor::iniciar(),
+            procesos: MedidorProcesos::new(),
         }
     }
 }
@@ -55,18 +58,28 @@ impl Fuente for Windows {
         self.fps.activar(activo);
         if activo {
             self.cpu_antes = tiempos_cpu();
+            self.procesos.reiniciar();
+        } else {
+            self.procesos.limpiar();
         }
     }
 
     fn leer(&mut self) -> Rendimiento {
         let ahora = tiempos_cpu();
-        let cpu = match (self.cpu_antes, ahora) {
-            (Some(antes), Some(ahora)) => uso_cpu(antes, ahora),
-            _ => 0.0,
+        let (cpu, delta_total) = match (self.cpu_antes, ahora) {
+            (Some(antes), Some(ahora)) => {
+                let total = ahora
+                    .1
+                    .saturating_sub(antes.1)
+                    .saturating_add(ahora.2.saturating_sub(antes.2));
+                (uso_cpu(antes, ahora), total)
+            }
+            _ => (0.0, 0),
         };
         self.cpu_antes = ahora;
         let (ram_usada, ram_total) = memoria();
         let (fps_estado, fps) = self.fps.leer();
+        let procesos = self.procesos.leer(delta_total);
         Rendimiento {
             cpu,
             ram_usada,
@@ -74,6 +87,7 @@ impl Fuente for Windows {
             gpu: self.nvml.as_ref().map(Nvml::leer),
             fps,
             fps_estado,
+            procesos,
         }
     }
 }
@@ -92,5 +106,13 @@ mod pruebas {
         assert!((0.0..=100.0).contains(&r.cpu), "{r:?}");
         // Las máquinas de GitHub corren como administrador: la medición de FPS tiene que arrancar.
         assert_eq!(r.fps_estado, super::super::EstadoFps::Midiendo, "{r:?}");
+        assert!(!r.procesos.is_empty(), "tiene que detectar procesos: {r:?}");
+        assert!(
+            r.procesos
+                .iter()
+                .all(|p| !p.nombre.is_empty() && (0.0..=100.0).contains(&p.cpu) && p.ram <= r.ram_total),
+            "{:?}",
+            r.procesos
+        );
     }
 }

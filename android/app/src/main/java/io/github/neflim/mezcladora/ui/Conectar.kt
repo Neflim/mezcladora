@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.neflim.mezcladora.MezcladoraViewModel
+import io.github.neflim.mezcladora.red.Pc
 
 /** Elegir la PC: las que aparecen solas en el Wi-Fi, o escribiendo la IP. */
 @Composable
@@ -85,6 +86,34 @@ fun PantallaBuscar(vm: MezcladoraViewModel) {
                     Column(Modifier.weight(1f)) {
                         Titulo(pc.nombre)
                         Nota(pc.host)
+                    }
+                }
+            }
+        }
+        val guardadas = vm.pcsGuardadas.filter { g ->
+            vm.encontradas.none { it.nombre == g.nombre || it.host == g.host }
+        }
+        if (guardadas.isNotEmpty()) {
+            item(key = "titulo-guardadas") { Titulo("PCs guardadas") }
+            items(guardadas, key = { "guardada-${it.nombre}-${it.host}" }) { g ->
+                Tarjeta(
+                    Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { vm.conectarA(Pc(g.nombre, g.host, g.puerto)) }
+                        .testTag("guardada-${g.nombre}"),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Iconos.Monitor, null, Modifier.size(22.dp), tint = Gris)
+                        Column(Modifier.weight(1f)) {
+                            Titulo(g.nombre)
+                            Nota(g.host)
+                        }
+                        BotonIcono(
+                            Iconos.Cruz,
+                            "Olvidar ${g.nombre}",
+                            { vm.olvidarPcGuardada(g) },
+                            color = Gris,
+                        )
                     }
                 }
             }

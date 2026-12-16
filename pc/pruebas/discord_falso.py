@@ -28,6 +28,7 @@ personas = {
     "2": {"user": {"id": "2", "username": "ana", "global_name": "Ana", "avatar": None}, "nick": "Anita", "volume": 100, "mute": False},
     "3": {"user": {"id": "3", "username": "beto", "avatar": None}, "nick": None, "volume": 100, "mute": False},
 }
+voz_propia = {"mute": False, "deaf": False}
 cuenta = {"authorize": 0}
 
 
@@ -117,6 +118,20 @@ def atender(conexion):
             elif cmd == "GET_SELECTED_VOICE_CHANNEL":
                 canal = {"id": "500", "name": "General", "type": 2, "voice_states": list(personas.values())}
                 mandar(1, {"cmd": cmd, "nonce": nonce, "data": canal})
+            elif cmd == "GET_VOICE_SETTINGS":
+                mandar(1, {"cmd": cmd, "nonce": nonce, "data": dict(voz_propia)})
+            elif cmd == "SET_VOICE_SETTINGS":
+                if "deaf" in args:
+                    voz_propia["deaf"] = bool(args["deaf"])
+                    if voz_propia["deaf"]:
+                        voz_propia["mute"] = True
+                if "mute" in args:
+                    voz_propia["mute"] = bool(args["mute"])
+                    if not voz_propia["mute"]:
+                        voz_propia["deaf"] = False
+                decir(f"YO mute={voz_propia['mute']} deaf={voz_propia['deaf']}")
+                mandar(1, {"cmd": cmd, "nonce": nonce, "data": dict(voz_propia)})
+                mandar(1, {"cmd": "DISPATCH", "evt": "VOICE_SETTINGS_UPDATE", "data": dict(voz_propia)})
             elif cmd == "SET_USER_VOICE_SETTINGS":
                 p = personas[args["user_id"]]
                 if "volume" in args:

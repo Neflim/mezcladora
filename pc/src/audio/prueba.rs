@@ -9,6 +9,7 @@ pub struct Prueba {
     general: Control,
     microfono: Control,
     salidas: Vec<SalidaAudio>,
+    entradas: Vec<SalidaAudio>,
     sesiones: Vec<Sesion>,
     inicio: Instant,
 }
@@ -39,6 +40,10 @@ impl Prueba {
                 salida("parlantes", "Parlantes (Realtek)", true),
                 salida("auriculares", "Auriculares (USB)", false),
             ],
+            entradas: vec![
+                salida("mic-usb", "Micrófono USB", true),
+                salida("mic-auriculares", "Auriculares (Mic)", false),
+            ],
             sesiones: vec![
                 s("discord.exe", "Discord", 1.0),
                 s("chrome.exe", "Google Chrome", 0.8),
@@ -57,6 +62,7 @@ impl Backend for Prueba {
             general: Some(self.general),
             microfono: Some(self.microfono),
             salidas: self.salidas.clone(),
+            entradas: self.entradas.clone(),
             sesiones: self.sesiones.clone(),
         }
     }
@@ -115,6 +121,14 @@ impl Backend for Prueba {
         if self.salidas.iter().any(|s| s.id == id) {
             for s in &mut self.salidas {
                 s.activa = s.id == id;
+            }
+        }
+    }
+
+    fn elegir_entrada(&mut self, id: &str) {
+        if self.entradas.iter().any(|e| e.id == id) {
+            for e in &mut self.entradas {
+                e.activa = e.id == id;
             }
         }
     }

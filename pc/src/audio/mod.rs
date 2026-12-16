@@ -46,6 +46,10 @@ pub enum Comando {
     ElegirSalida {
         id: String,
     },
+    /// Usar este micrófono como el predeterminado.
+    ElegirEntrada {
+        id: String,
+    },
     /// Se conectó un celu: volver a leer enseguida y arrancar el medidor.
     Despertar,
 }
@@ -56,6 +60,7 @@ pub struct Lectura {
     pub general: Option<Control>,
     pub microfono: Option<Control>,
     pub salidas: Vec<SalidaAudio>,
+    pub entradas: Vec<SalidaAudio>,
     pub sesiones: Vec<Sesion>,
 }
 
@@ -74,6 +79,7 @@ pub trait Backend {
     /// `id` es una clave de app, [`crate::protocolo::ID_GENERAL`] o [`crate::protocolo::ID_MICROFONO`].
     fn cambiar(&mut self, id: &str, cambio: &Cambio);
     fn elegir_salida(&mut self, id: &str);
+    fn elegir_entrada(&mut self, id: &str);
     /// El ícono de la app como PNG, si se puede sacar.
     fn icono(&mut self, clave: &str) -> Option<Vec<u8>>;
 }
@@ -140,6 +146,7 @@ pub fn correr(mut backend: Box<dyn Backend>, comandos: Receiver<Comando>, salida
                 general: lectura.general,
                 microfono: lectura.microfono,
                 salidas: lectura.salidas,
+                entradas: lectura.entradas,
                 apps: agrupar(&lectura.sesiones),
             };
             buscar_iconos(backend.as_mut(), &estado, &salidas, &mut intentos_icono);
@@ -216,6 +223,7 @@ fn aplicar(backend: &mut dyn Backend, comando: Comando) {
     match comando {
         Comando::Cambiar { id, cambio } => backend.cambiar(&id, &cambio),
         Comando::ElegirSalida { id } => backend.elegir_salida(&id),
+        Comando::ElegirEntrada { id } => backend.elegir_entrada(&id),
         Comando::Despertar => {}
     }
 }

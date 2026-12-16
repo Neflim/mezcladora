@@ -23,6 +23,10 @@ pub struct InfoMedios {
     pub reproduciendo: bool,
     /// La tapa del disco o la miniatura del video, en base64 (PNG o JPEG).
     pub tapa: Option<String>,
+    /// Posición actual en segundos (si el reproductor informa duración).
+    pub posicion: Option<u32>,
+    /// Duración total en segundos.
+    pub duracion: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

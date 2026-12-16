@@ -49,6 +49,7 @@ import io.github.neflim.mezcladora.nucleo.ID_GENERAL
 import io.github.neflim.mezcladora.nucleo.ID_MICROFONO
 import io.github.neflim.mezcladora.nucleo.InfoMedios
 import io.github.neflim.mezcladora.nucleo.SalidaAudio
+import io.github.neflim.mezcladora.nucleo.formatearTiempo
 import io.github.neflim.mezcladora.nucleo.nivelVisible
 import io.github.neflim.mezcladora.nucleo.ordenarApps
 import kotlin.math.roundToInt
@@ -100,7 +101,9 @@ fun PantallaMezcla(vm: MezcladoraViewModel) {
                     icono = { Cuadrito { Icon(Iconos.Microfono, null, Modifier.size(20.dp), tint = Texto) } },
                     iconoSonido = Iconos.Microfono,
                     iconoSilencio = Iconos.MicrofonoApagado,
-                )
+                ) {
+                    if (estado.entradas.size > 1) Entradas(vm, estado.entradas)
+                }
             }
         }
         item(key = "escenas") { TarjetaEscenas(vm) }
@@ -161,6 +164,13 @@ private fun Cabecera(vm: MezcladoraViewModel, estado: Estado) {
                 Nota(if (vm.reconectando) "Reconectando…" else "Conectada")
             }
         }
+        BotonIcono(
+            Iconos.PantallaEncendida,
+            if (vm.pantallaEncendida) "Permitir apagar la pantalla" else "Mantener la pantalla encendida",
+            vm::alternarPantallaEncendida,
+            Modifier.testTag("pantalla-encendida"),
+            color = if (vm.pantallaEncendida) Ambar else Color(0xFF9A9A9A),
+        )
         BotonIcono(
             if (vm.editando) Iconos.Listo else Iconos.Lapiz,
             if (vm.editando) "Terminar de ordenar" else "Ordenar la lista",
@@ -302,6 +312,24 @@ private fun Salidas(vm: MezcladoraViewModel, salidas: List<SalidaAudio>) {
     }
 }
 
+/** Micrófonos conectados: el que está marcado es el que usa Windows. */
+@Composable
+private fun Entradas(vm: MezcladoraViewModel, entradas: List<SalidaAudio>) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Nota("Entra por")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            entradas.forEachIndexed { i, entrada ->
+                Chip(
+                    entrada.nombre,
+                    elegido = entrada.activa,
+                    alTocar = { if (!entrada.activa) vm.elegirEntrada(entrada.id) },
+                    modifier = Modifier.testTag("entrada-$i"),
+                )
+            }
+        }
+    }
+}
+
 /** Una pastilla para elegir (salidas, escenas). */
 @Composable
 private fun Chip(
@@ -368,6 +396,29 @@ private fun TarjetaMedios(vm: MezcladoraViewModel, info: InfoMedios) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+        }
+        val duracion = info.duracion
+        if (duracion != null && duracion > 0) {
+            val posicion = (info.posicion ?: 0).coerceIn(0, duracion)
+            val progreso = posicion.toFloat() / duracion.toFloat()
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .drawBehind {
+                            drawRect(Color(0xFF262626))
+                            if (progreso > 0f) {
+                                drawRect(Blanco, size = Size(size.width * progreso, size.height))
+                            }
+                        },
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(formatearTiempo(posicion), color = Gris, fontSize = 11.sp)
+                    Text(formatearTiempo(duracion), color = Gris, fontSize = 11.sp)
+                }
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {

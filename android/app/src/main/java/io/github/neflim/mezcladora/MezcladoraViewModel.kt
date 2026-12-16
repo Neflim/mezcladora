@@ -23,7 +23,10 @@ import io.github.neflim.mezcladora.nucleo.ID_GENERAL
 import io.github.neflim.mezcladora.nucleo.InfoMedios
 import io.github.neflim.mezcladora.nucleo.Mensajes
 import io.github.neflim.mezcladora.nucleo.PUERTO
+import io.github.neflim.mezcladora.nucleo.PcGuardada
+import io.github.neflim.mezcladora.nucleo.PcsGuardadas
 import io.github.neflim.mezcladora.nucleo.Rendimiento
+import io.github.neflim.mezcladora.nucleo.TokensPc
 import io.github.neflim.mezcladora.nucleo.leerDireccion
 import io.github.neflim.mezcladora.red.Buscador
 import io.github.neflim.mezcladora.red.Conexion
@@ -61,6 +64,12 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     var pc by mutableStateOf(pcGuardada())
         private set
     val encontradas = mutableStateListOf<Pc>()
+    private val tokensPorPc = TokensPc.leer(preferencias.getString("tokens_pc", null))
+    var pcsGuardadas by mutableStateOf(cargarPcsGuardadas())
+        private set
+    var pantallaEncendida by mutableStateOf(preferencias.getBoolean("pantalla_encendida", false))
+        private set
+    private var tokenActivo: String? = null
     var estado by mutableStateOf<Estado?>(null)
         private set
     var nivelGeneral by mutableStateOf(0f)
@@ -211,6 +220,14 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
             pc = encontrada
             guardarPc(encontrada)
         }
+        if (pcsGuardadas.any { it.nombre == encontrada.nombre && it.host != encontrada.host }) {
+            recordarPc(encontrada)
+        }
+    }
+
+    fun olvidarPcGuardada(guardada: PcGuardada) {
+        pcsGuardadas = pcsGuardadas.filterNot { it.nombre == guardada.nombre && it.host == guardada.host }
+        preferencias.edit().putString("pcs_guardadas", PcsGuardadas.escribir(pcsGuardadas)).apply()
     }
 
     fun conectarA(destino: Pc) {
@@ -241,7 +258,9 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
             alCerrar = { error -> principal.post { if (conexion === nueva) alCortarse(error) } },
         )
         conexion = nueva
-        nueva.abrir(Mensajes.hola(equipo, nombreCelu, preferencias.getString("token", null)))
+        val token = tokenPara(destino)
+        tokenActivo = token
+        nueva.abrir(Mensajes.hola(equipo, nombreCelu, token))
     }
 
     private fun cerrarConexion() {
@@ -266,7 +285,10 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
                     "Código incorrecto. Te quedan ${mensaje.quedan} intentos."
                 }
             }
-            is DeLaPc.Emparejado -> preferencias.edit().putString("token", mensaje.token).apply()
+            is DeLaPc.Emparejado -> {
+                tokenActivo = mensaje.token
+                guardarToken(pc, mensaje.token)
+            }
             is DeLaPc.Rechazado -> irABuscar(mensaje.motivo)
             is DeLaPc.EstadoNuevo -> {
                 estado = mensaje.estado
@@ -278,6 +300,8 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
                     val conNombre = it.copy(nombre = mensaje.estado.pc.ifBlank { it.nombre })
                     pc = conNombre
                     guardarPc(conNombre)
+                    tokenActivo?.let { tok -> guardarToken(conNombre, tok) }
+                    recordarPc(conNombre)
                 }
                 buscador.parar()
             }
@@ -422,6 +446,14 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
         conexion?.enviar(Mensajes.discordSilencio(id, silencio))
     }
 
+    fun silenciarmeDiscord(silencio: Boolean) {
+        conexion?.enviar(Mensajes.discordYo(silencio = silencio))
+    }
+
+    fun ensordecermeDiscord(ensordecido: Boolean) {
+        conexion?.enviar(Mensajes.discordYo(ensordecido = ensordecido))
+    }
+
     fun reintentarDiscord() {
         conexion?.enviar(Mensajes.discordReintentar())
     }
@@ -469,6 +501,15 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
 
     fun elegirSalida(id: String) {
         conexion?.enviar(Mensajes.salida(id))
+    }
+
+    fun elegirEntrada(id: String) {
+        conexion?.enviar(Mensajes.entrada(id))
+    }
+
+    fun alternarPantallaEncendida() {
+        pantallaEncendida = !pantallaEncendida
+        preferencias.edit().putBoolean("pantalla_encendida", pantallaEncendida).apply()
     }
 
     fun abrirRendimiento() {
@@ -523,6 +564,8 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
         val actual = estado ?: return
         val enviar = conexion ?: return
         val (salida, volumenes) = Escenas.mensajes(escena, actual)
+        val entrada = Escenas.entrada(escena, actual)
+        if (entrada != null) enviar.enviar(entrada)
         if (salida == null) {
             volumenes.forEach(enviar::enviar)
         } else {
@@ -555,6 +598,44 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
             .putInt("pc_puerto", p.puerto)
             .apply()
         if (nombreAnterior != p.nombre) WidgetMezcladora.actualizar(getApplication())
+    }
+
+    private fun tokenPara(p: Pc): String? {
+        tokensPorPc[p.nombre]?.let { return it }
+        tokensPorPc[p.host]?.let { return it }
+        // Migración transparente desde v0.3.x: solo se reutiliza el token viejo si coincide con la última PC.
+        val viejoNombre = preferencias.getString("pc_nombre", null)
+        val viejoHost = preferencias.getString("pc_host", null)
+        return if (p.nombre == viejoNombre || p.host == viejoHost) {
+            preferencias.getString("token", null)
+        } else {
+            null
+        }
+    }
+
+    private fun guardarToken(p: Pc?, token: String) {
+        if (p != null) {
+            if (p.nombre.isNotBlank()) tokensPorPc[p.nombre] = token
+            if (p.host.isNotBlank()) tokensPorPc[p.host] = token
+        }
+        preferencias.edit()
+            .putString("token", token)
+            .putString("tokens_pc", TokensPc.escribir(tokensPorPc))
+            .apply()
+    }
+
+    private fun cargarPcsGuardadas(): List<PcGuardada> {
+        val lista = PcsGuardadas.leer(preferencias.getString("pcs_guardadas", null))
+        if (lista.isNotEmpty()) return lista
+        val ultima = pcGuardada() ?: return emptyList()
+        return listOf(PcGuardada(ultima.nombre, ultima.host, ultima.puerto))
+    }
+
+    private fun recordarPc(p: Pc) {
+        val nueva = PcGuardada(p.nombre, p.host, p.puerto)
+        val filtradas = pcsGuardadas.filterNot { it.nombre == p.nombre || it.host == p.host }
+        pcsGuardadas = (listOf(nueva) + filtradas).take(6)
+        preferencias.edit().putString("pcs_guardadas", PcsGuardadas.escribir(pcsGuardadas)).apply()
     }
 
     private fun ejecutarTrabajo(tarea: () -> Unit) {

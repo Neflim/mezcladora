@@ -3,11 +3,13 @@ package io.github.neflim.mezcladora
 import android.graphics.Color
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
 import io.github.neflim.mezcladora.ui.App
 import io.github.neflim.mezcladora.ui.Tema
 
@@ -18,7 +20,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val barras = SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = barras, navigationBarStyle = barras)
-        setContent { Tema { App(vm) } }
+        setContent {
+            LaunchedEffect(vm.pantallaEncendida) {
+                if (vm.pantallaEncendida) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+            Tema { App(vm) }
+        }
     }
 
     override fun onStart() {

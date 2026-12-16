@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use super::{EstadoFps, Fps, Fuente, Gpu, Rendimiento};
+use super::{EstadoFps, Fps, Fuente, Gpu, Proceso, Rendimiento};
 
 pub struct Prueba {
     inicio: Instant,
@@ -38,6 +38,33 @@ impl Fuente for Prueba {
                 valor: (130.0 + onda(1.3) * 20.0).round(),
             }),
             fps_estado: EstadoFps::Midiendo,
+            procesos: vec![
+                Proceso {
+                    nombre: "Juego de prueba".into(),
+                    cpu: (25.0 + onda(0.8) * 15.0).round(),
+                    ram: 3_400,
+                },
+                Proceso {
+                    nombre: "Google Chrome".into(),
+                    cpu: (6.0 + onda(0.4) * 5.0).round(),
+                    ram: 2_150,
+                },
+                Proceso {
+                    nombre: "Discord".into(),
+                    cpu: 3.5,
+                    ram: 620,
+                },
+                Proceso {
+                    nombre: "Spotify".into(),
+                    cpu: 1.5,
+                    ram: 410,
+                },
+                Proceso {
+                    nombre: "Steam".into(),
+                    cpu: 0.8,
+                    ram: 320,
+                },
+            ],
         }
     }
 }

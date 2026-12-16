@@ -50,6 +50,10 @@ pub struct EstadoDiscord {
     pub mensaje: String,
     pub canal: Option<String>,
     pub personas: Vec<Persona>,
+    /// Si tu propio micrófono está silenciado en Discord.
+    pub mi_silencio: bool,
+    /// Si estás ensordecido (no escuchás el canal) en Discord.
+    pub ensordecido: bool,
 }
 
 impl EstadoDiscord {
@@ -83,6 +87,8 @@ pub struct Sesion {
     canal_nombre: Option<String>,
     personas: Vec<Persona>,
     hablando: BTreeSet<String>,
+    mi_silencio: bool,
+    ensordecido: bool,
     situacion: Situacion,
     mensaje: String,
 }
@@ -100,6 +106,8 @@ impl Sesion {
             canal_nombre: None,
             personas: Vec::new(),
             hablando: BTreeSet::new(),
+            mi_silencio: false,
+            ensordecido: false,
             situacion: Situacion::Autorizando,
             mensaje: String::new(),
         }
@@ -127,6 +135,8 @@ impl Sesion {
             } else {
                 Vec::new()
             },
+            mi_silencio: self.mi_silencio,
+            ensordecido: self.ensordecido,
         }
     }
 
@@ -182,6 +192,24 @@ impl Sesion {
         ))
     }
 
+    /// Cambia tu propio estado de silencio o ensordecido en Discord.
+    pub fn mi_voz(&mut self, silencio: Option<bool>, ensordecido: Option<bool>) -> Option<Value> {
+        if !matches!(self.situacion, Situacion::Conectado | Situacion::SinCanal) {
+            return None;
+        }
+        let mut args = serde_json::Map::new();
+        if let Some(s) = silencio {
+            args.insert("mute".into(), Value::Bool(s));
+        }
+        if let Some(d) = ensordecido {
+            args.insert("deaf".into(), Value::Bool(d));
+        }
+        if args.is_empty() {
+            return None;
+        }
+        Some(self.comando("SET_VOICE_SETTINGS", Value::Object(args)))
+    }
+
     fn puede_cambiar(&self, id: &str) -> Option<()> {
         (self.situacion == Situacion::Conectado && self.personas.iter().any(|p| p.id == id))
             .then_some(())
@@ -211,9 +239,28 @@ impl Sesion {
             ("AUTHENTICATE", _) => {
                 self.yo = datos["user"]["id"].as_str().map(str::to_string);
                 self.situacion = Situacion::SinCanal;
-                let suscribir = self.suscripcion("SUBSCRIBE", "VOICE_CHANNEL_SELECT", json!({}));
-                let pedir = self.comando("GET_SELECTED_VOICE_CHANNEL", json!({}));
-                vec![Salida::Enviar(suscribir), Salida::Enviar(pedir)]
+                let suscribir_canal =
+                    self.suscripcion("SUBSCRIBE", "VOICE_CHANNEL_SELECT", json!({}));
+                let suscribir_voz =
+                    self.suscripcion("SUBSCRIBE", "VOICE_SETTINGS_UPDATE", json!({}));
+                let pedir_canal = self.comando("GET_SELECTED_VOICE_CHANNEL", json!({}));
+                let pedir_voz = self.comando("GET_VOICE_SETTINGS", json!({}));
+                vec![
+                    Salida::Enviar(suscribir_canal),
+                    Salida::Enviar(suscribir_voz),
+                    Salida::Enviar(pedir_canal),
+                    Salida::Enviar(pedir_voz),
+                ]
+            }
+            ("GET_VOICE_SETTINGS" | "SET_VOICE_SETTINGS", _)
+            | ("DISPATCH", "VOICE_SETTINGS_UPDATE") => {
+                if let Some(m) = datos["mute"].as_bool() {
+                    self.mi_silencio = m;
+                }
+                if let Some(d) = datos["deaf"].as_bool() {
+                    self.ensordecido = d;
+                }
+                Vec::new()
             }
             ("GET_SELECTED_VOICE_CHANNEL", _) => self.cargar_canal(datos),
             ("DISPATCH", "VOICE_CHANNEL_SELECT") => {
@@ -540,5 +587,25 @@ mod pruebas {
 
         let salidas = s.manejar(&json!({ "cmd": "DISPATCH", "evt": "VOICE_CHANNEL_SELECT", "data": { "channel_id": "600" } }));
         assert_eq!(enviados(&salidas), ["GET_SELECTED_VOICE_CHANNEL"]);
+    }
+
+    #[test]
+    fn sigue_y_cambia_tu_propio_silencio_y_ensordecido() {
+        let mut s = autenticada();
+        s.manejar(&json!({ "cmd": "GET_VOICE_SETTINGS", "data": { "mute": true, "deaf": false } }));
+        assert!(s.estado().mi_silencio);
+        assert!(!s.estado().ensordecido);
+
+        let pedido = s.mi_voz(None, Some(true)).unwrap();
+        assert_eq!(pedido["cmd"], "SET_VOICE_SETTINGS");
+        assert_eq!(pedido["args"]["deaf"], true);
+
+        s.manejar(&json!({
+            "cmd": "DISPATCH",
+            "evt": "VOICE_SETTINGS_UPDATE",
+            "data": { "mute": true, "deaf": true }
+        }));
+        assert!(s.estado().mi_silencio);
+        assert!(s.estado().ensordecido);
     }
 }

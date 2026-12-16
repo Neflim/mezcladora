@@ -4,6 +4,8 @@
 mod fps;
 #[cfg(any(windows, chequeo_windows))]
 mod nvml;
+#[cfg(any(windows, chequeo_windows))]
+mod procesos;
 #[cfg(not(any(windows, chequeo_windows)))]
 mod prueba;
 #[cfg(any(windows, chequeo_windows))]
@@ -29,6 +31,18 @@ pub struct Rendimiento {
     /// Los FPS de la ventana que está adelante, si está dibujando algo.
     pub fps: Option<Fps>,
     pub fps_estado: EstadoFps,
+    /// Las apps que más CPU y RAM están consumiendo.
+    pub procesos: Vec<Proceso>,
+}
+
+/// Un programa (con todos sus subprocesos sumados) y cuánto CPU/RAM consume.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Proceso {
+    pub nombre: String,
+    /// Porcentaje de CPU total (0 a 100).
+    pub cpu: f32,
+    /// Memoria RAM en MB.
+    pub ram: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -138,6 +152,44 @@ pub fn uso_cpu(antes: (u64, u64, u64), ahora: (u64, u64, u64)) -> f32 {
     (((total - ocioso) / total * 100.0).clamp(0.0, 100.0) * 10.0).round() as f32 / 10.0
 }
 
+/// Se queda con la unión del top por CPU y el top por RAM para no mandar cientos de procesos.
+#[cfg_attr(not(any(windows, chequeo_windows)), allow(dead_code))]
+pub fn seleccionar_top(lista: Vec<Proceso>, por_metrica: usize) -> Vec<Proceso> {
+    let mut por_cpu: Vec<usize> = (0..lista.len()).collect();
+    por_cpu.sort_by(|&a, &b| {
+        lista[b]
+            .cpu
+            .total_cmp(&lista[a].cpu)
+            .then_with(|| lista[b].ram.cmp(&lista[a].ram))
+    });
+    let mut por_ram: Vec<usize> = (0..lista.len()).collect();
+    por_ram.sort_by(|&a, &b| {
+        lista[b]
+            .ram
+            .cmp(&lista[a].ram)
+            .then_with(|| lista[b].cpu.total_cmp(&lista[a].cpu))
+    });
+    let mut elegidos: Vec<usize> = Vec::new();
+    for i in por_cpu.into_iter().take(por_metrica) {
+        if (lista[i].cpu > 0.0 || lista[i].ram > 0) && !elegidos.contains(&i) {
+            elegidos.push(i);
+        }
+    }
+    for i in por_ram.into_iter().take(por_metrica) {
+        if lista[i].ram > 0 && !elegidos.contains(&i) {
+            elegidos.push(i);
+        }
+    }
+    let mut salida: Vec<Proceso> = elegidos.into_iter().map(|i| lista[i].clone()).collect();
+    salida.sort_by(|a, b| {
+        b.cpu
+            .total_cmp(&a.cpu)
+            .then_with(|| b.ram.cmp(&a.ram))
+            .then_with(|| a.nombre.cmp(&b.nombre))
+    });
+    salida
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -164,5 +216,27 @@ mod pruebas {
         assert_eq!(json["fps_estado"], "sin_permiso");
         assert_eq!(json["fps"]["valor"], 144.0);
         assert!(json["gpu"].is_null());
+        assert_eq!(json["procesos"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn selecciona_top_cpu_y_ram_sin_duplicados() {
+        let p = |nombre: &str, cpu, ram| Proceso {
+            nombre: nombre.into(),
+            cpu,
+            ram,
+        };
+        let top = seleccionar_top(
+            vec![
+                p("Juego", 45.0, 3200),
+                p("Chrome", 5.0, 2400),
+                p("Compilador", 30.0, 200),
+                p("Idle", 0.0, 10),
+                p("Otro", 0.0, 0),
+            ],
+            2,
+        );
+        let nombres: Vec<_> = top.iter().map(|x| x.nombre.as_str()).collect();
+        assert_eq!(nombres, ["Juego", "Compilador", "Chrome"]);
     }
 }

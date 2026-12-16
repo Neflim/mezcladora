@@ -29,6 +29,7 @@ data class Estado(
     val apps: List<App>,
     val microfono: Control? = null,
     val salidas: List<SalidaAudio> = emptyList(),
+    val entradas: List<SalidaAudio> = emptyList(),
 )
 
 /** Lo que suena en la PC (Spotify, YouTube…). `tapa` es la imagen en base64. */
@@ -38,6 +39,8 @@ data class InfoMedios(
     val app: String,
     val reproduciendo: Boolean,
     val tapa: String?,
+    val posicion: Int? = null,
+    val duracion: Int? = null,
 )
 
 /** La placa de video. Uso y ventilador en %, temperatura en °C, VRAM en MB, potencia en W. */
@@ -53,6 +56,9 @@ data class Gpu(
 
 data class Fps(val app: String, val valor: Int)
 
+/** Un programa (agrupado) con su consumo actual de CPU (%) y RAM (MB). */
+data class Proceso(val nombre: String, val cpu: Float, val ram: Long)
+
 /**
  * Cómo anda la PC. RAM en MB. `fpsEstado` es uno de: preparando, midiendo, sin_permiso, no_disponible.
  */
@@ -63,6 +69,7 @@ data class Rendimiento(
     val gpu: Gpu?,
     val fps: Fps?,
     val fpsEstado: String,
+    val procesos: List<Proceso> = emptyList(),
 )
 
 /** Una persona del canal de voz de Discord. `volumen` va de 0 a 200, como en Discord. */
@@ -83,6 +90,8 @@ data class EstadoDiscord(
     val mensaje: String,
     val canal: String?,
     val personas: List<PersonaDiscord>,
+    val miSilencio: Boolean = false,
+    val ensordecido: Boolean = false,
 ) {
     val conectado get() = situacion == "conectado"
 }
@@ -130,6 +139,11 @@ fun leerMensaje(linea: String): DeLaPc? = try {
                 val s = listaSalidas.getJSONObject(i)
                 SalidaAudio(s.getString("id"), s.getString("nombre"), s.optBoolean("activa"))
             }
+            val listaEntradas = j.optJSONArray("entradas") ?: JSONArray()
+            val entradas = (0 until listaEntradas.length()).map { i ->
+                val e = listaEntradas.getJSONObject(i)
+                SalidaAudio(e.getString("id"), e.getString("nombre"), e.optBoolean("activa"))
+            }
             DeLaPc.EstadoNuevo(
                 Estado(
                     j.optString("pc"),
@@ -137,6 +151,7 @@ fun leerMensaje(linea: String): DeLaPc? = try {
                     apps,
                     leerControl(j.optJSONObject("microfono")),
                     salidas,
+                    entradas,
                 ),
             )
         }
@@ -164,7 +179,16 @@ fun leerMensaje(linea: String): DeLaPc? = try {
                 )
             }
             val canal = if (j.isNull("canal")) null else j.optString("canal").ifBlank { null }
-            DeLaPc.Discord(EstadoDiscord(j.getString("situacion"), j.optString("mensaje"), canal, personas))
+            DeLaPc.Discord(
+                EstadoDiscord(
+                    j.getString("situacion"),
+                    j.optString("mensaje"),
+                    canal,
+                    personas,
+                    j.optBoolean("mi_silencio", false),
+                    j.optBoolean("ensordecido", false),
+                ),
+            )
         }
         "hablando" -> {
             val ids = j.optJSONArray("ids")
@@ -178,6 +202,8 @@ fun leerMensaje(linea: String): DeLaPc? = try {
                     it.optString("app"),
                     it.optBoolean("reproduciendo"),
                     it.textoONulo("tapa"),
+                    it.enteroONulo("posicion"),
+                    it.enteroONulo("duracion"),
                 )
             }
             DeLaPc.Medios(info)
@@ -195,6 +221,11 @@ fun leerMensaje(linea: String): DeLaPc? = try {
                 )
             }
             val fps = j.optJSONObject("fps")?.let { Fps(it.optString("app"), Math.round(it.optDouble("valor")).toInt()) }
+            val listaProcesos = j.optJSONArray("procesos")
+            val procesos = (0 until (listaProcesos?.length() ?: 0)).map { i ->
+                val p = listaProcesos!!.getJSONObject(i)
+                Proceso(p.optString("nombre"), p.optDouble("cpu", 0.0).toFloat(), p.optLong("ram"))
+            }
             DeLaPc.RendimientoNuevo(
                 Rendimiento(
                     Math.round(j.optDouble("cpu")).toInt(),
@@ -203,6 +234,7 @@ fun leerMensaje(linea: String): DeLaPc? = try {
                     gpu,
                     fps,
                     j.optString("fps_estado", "preparando"),
+                    procesos,
                 ),
             )
         }
@@ -237,9 +269,17 @@ object Mensajes {
     fun discordSilencio(id: String, valor: Boolean): String =
         JSONObject().put("tipo", "discord_silencio").put("id", id).put("valor", valor).toString()
 
+    fun discordYo(silencio: Boolean? = null, ensordecido: Boolean? = null): String =
+        JSONObject().put("tipo", "discord_yo").apply {
+            if (silencio != null) put("silencio", silencio)
+            if (ensordecido != null) put("ensordecido", ensordecido)
+        }.toString()
+
     fun discordReintentar(): String = JSONObject().put("tipo", "discord_reintentar").toString()
 
     fun salida(id: String): String = JSONObject().put("tipo", "salida").put("id", id).toString()
+
+    fun entrada(id: String): String = JSONObject().put("tipo", "entrada").put("id", id).toString()
 
     /** `accion`: «play_pausa», «siguiente» o «anterior». */
     fun medios(accion: String): String = JSONObject().put("tipo", "medios").put("accion", accion).toString()
@@ -250,9 +290,14 @@ data class Ajuste(val volumen: Float, val silencio: Boolean)
 
 /**
  * Volúmenes guardados para aplicar de un toque: «Modo juego». Las claves son ids de apps, general o
- * micrófono. `salida` es el dispositivo de sonido que estaba elegido (auriculares, parlantes).
+ * micrófono. `salida` y `entrada` son los dispositivos de audio elegidos.
  */
-data class Escena(val nombre: String, val ajustes: Map<String, Ajuste>, val salida: String? = null)
+data class Escena(
+    val nombre: String,
+    val ajustes: Map<String, Ajuste>,
+    val salida: String? = null,
+    val entrada: String? = null,
+)
 
 /** Las escenas se guardan en el celu como JSON. */
 object Escenas {
@@ -267,7 +312,8 @@ object Escenas {
                 JSONObject()
                     .put("nombre", escena.nombre)
                     .put("ajustes", ajustes)
-                    .put("salida", escena.salida ?: JSONObject.NULL),
+                    .put("salida", escena.salida ?: JSONObject.NULL)
+                    .put("entrada", escena.entrada ?: JSONObject.NULL),
             )
         }
         return lista.toString()
@@ -285,6 +331,7 @@ object Escenas {
                     Ajuste(a.getDouble("volumen").toFloat().coerceIn(0f, 1f), a.getBoolean("silencio"))
                 },
                 e.textoONulo("salida"),
+                e.textoONulo("entrada"),
             )
         }
     } catch (e: JSONException) {
@@ -309,13 +356,80 @@ object Escenas {
         return salida?.let { Mensajes.salida(it) } to volumenes
     }
 
+    /** El cambio de micrófono de entrada de la escena, si hace falta. */
+    fun entrada(escena: Escena, estado: Estado): String? =
+        escena.entrada
+            ?.takeIf { id -> estado.entradas.any { it.id == id && !it.activa } }
+            ?.let { Mensajes.entrada(it) }
+
     /** Una foto de cómo está todo ahora. */
     fun capturar(nombre: String, estado: Estado): Escena {
         val ajustes = linkedMapOf<String, Ajuste>()
         estado.general?.let { ajustes[ID_GENERAL] = Ajuste(it.volumen, it.silencio) }
         estado.microfono?.let { ajustes[ID_MICROFONO] = Ajuste(it.volumen, it.silencio) }
         estado.apps.forEach { ajustes[it.id] = Ajuste(it.volumen, it.silencio) }
-        return Escena(nombre, ajustes, estado.salidas.firstOrNull { it.activa }?.id)
+        return Escena(
+            nombre,
+            ajustes,
+            estado.salidas.firstOrNull { it.activa }?.id,
+            estado.entradas.firstOrNull { it.activa }?.id,
+        )
+    }
+}
+
+/** Tokens de emparejamiento guardados por PC (por nombre o IP) para alternar sin re-emparejar. */
+object TokensPc {
+    fun escribir(tokens: Map<String, String>): String {
+        val j = JSONObject()
+        for ((k, v) in tokens) j.put(k, v)
+        return j.toString()
+    }
+
+    fun leer(texto: String?): MutableMap<String, String> = try {
+        val j = JSONObject(texto ?: "{}")
+        val mapa = linkedMapOf<String, String>()
+        j.keys().forEach { k -> j.optString(k).takeIf { it.isNotBlank() }?.let { mapa[k] = it } }
+        mapa
+    } catch (_: JSONException) {
+        linkedMapOf()
+    }
+}
+
+/** PC recordada para reconectar rápido incluso antes de que aparezca por mDNS. */
+data class PcGuardada(val nombre: String, val host: String, val puerto: Int = PUERTO)
+
+object PcsGuardadas {
+    fun escribir(pcs: List<PcGuardada>): String {
+        val lista = JSONArray()
+        for (p in pcs) {
+            lista.put(JSONObject().put("nombre", p.nombre).put("host", p.host).put("puerto", p.puerto))
+        }
+        return lista.toString()
+    }
+
+    fun leer(texto: String?): List<PcGuardada> = try {
+        val lista = JSONArray(texto ?: "[]")
+        (0 until lista.length()).mapNotNull { i ->
+            val p = lista.getJSONObject(i)
+            val nombre = p.optString("nombre").ifBlank { return@mapNotNull null }
+            val host = p.optString("host").ifBlank { return@mapNotNull null }
+            PcGuardada(nombre, host, p.optInt("puerto", PUERTO))
+        }
+    } catch (_: JSONException) {
+        emptyList()
+    }
+}
+
+/** 64 → «1:04», 3661 → «1:01:01». */
+fun formatearTiempo(segundos: Int): String {
+    val total = segundos.coerceAtLeast(0)
+    val horas = total / 3600
+    val minutos = (total % 3600) / 60
+    val segs = total % 60
+    return if (horas > 0) {
+        "%d:%02d:%02d".format(horas, minutos, segs)
+    } else {
+        "%d:%02d".format(minutos, segs)
     }
 }
 

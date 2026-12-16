@@ -54,6 +54,8 @@ pub struct Estado {
     /// `None` si no hay micrófono.
     pub microfono: Option<Control>,
     pub salidas: Vec<SalidaAudio>,
+    /// Micrófonos conectados (para elegir cuál usa Windows).
+    pub entradas: Vec<SalidaAudio>,
     pub apps: Vec<App>,
 }
 
@@ -98,9 +100,20 @@ pub enum DelCelu {
         id: String,
         valor: bool,
     },
+    /// Silenciarse o ensordecerse uno mismo en Discord.
+    DiscordYo {
+        #[serde(default)]
+        silencio: Option<bool>,
+        #[serde(default)]
+        ensordecido: Option<bool>,
+    },
     DiscordReintentar,
     /// Usar esta salida de audio como la predeterminada.
     Salida {
+        id: String,
+    },
+    /// Usar este micrófono como el predeterminado.
+    Entrada {
         id: String,
     },
     /// «play_pausa», «siguiente» o «anterior».
@@ -227,9 +240,22 @@ mod pruebas {
             Some(DelCelu::DiscordReintentar)
         );
         assert_eq!(
+            leer(r#"{"tipo":"discord_yo","silencio":true}"#),
+            Some(DelCelu::DiscordYo {
+                silencio: Some(true),
+                ensordecido: None,
+            })
+        );
+        assert_eq!(
             leer(r#"{"tipo":"salida","id":"{0.0.0}"}"#),
             Some(DelCelu::Salida {
                 id: "{0.0.0}".into()
+            })
+        );
+        assert_eq!(
+            leer(r#"{"tipo":"entrada","id":"{mic.1}"}"#),
+            Some(DelCelu::Entrada {
+                id: "{mic.1}".into()
             })
         );
         assert_eq!(
@@ -251,6 +277,7 @@ mod pruebas {
             }),
             microfono: None,
             salidas: vec![],
+            entradas: vec![],
             apps: vec![App {
                 id: "discord.exe".into(),
                 nombre: "Discord".into(),

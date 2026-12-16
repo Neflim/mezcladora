@@ -191,13 +191,28 @@ impl Wasapi {
 
     /// Las salidas de audio conectadas, marcando la que se usa ahora.
     fn salidas(&mut self) -> Vec<SalidaAudio> {
+        let activa = self.dispositivo.as_ref().map(|d| d.id.clone());
+        self.dispositivos(eRender, activa.as_deref(), "Salida de audio")
+    }
+
+    /// Los micrófonos conectados, marcando el que se usa ahora.
+    fn entradas(&mut self) -> Vec<SalidaAudio> {
+        let activa = self.microfono.as_ref().map(|m| m.id.clone());
+        self.dispositivos(eCapture, activa.as_deref(), "Micrófono")
+    }
+
+    fn dispositivos(
+        &mut self,
+        flujo: windows::Win32::Media::Audio::EDataFlow,
+        activa: Option<&str>,
+        por_defecto: &str,
+    ) -> Vec<SalidaAudio> {
         if self.nombres_salida.len() > 64 {
             self.nombres_salida.clear();
         }
-        let activa = self.dispositivo.as_ref().map(|d| d.id.clone());
         let Ok(coleccion) = (unsafe {
             self.enumerador
-                .EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)
+                .EnumAudioEndpoints(flujo, DEVICE_STATE_ACTIVE)
         }) else {
             return Vec::new();
         };
@@ -214,11 +229,11 @@ impl Wasapi {
                 .nombres_salida
                 .entry(id.clone())
                 .or_insert_with(|| {
-                    nombre_de_dispositivo(&dispositivo).unwrap_or_else(|| "Salida de audio".into())
+                    nombre_de_dispositivo(&dispositivo).unwrap_or_else(|| por_defecto.into())
                 })
                 .clone();
             lista.push(SalidaAudio {
-                activa: Some(&id) == activa.as_ref(),
+                activa: activa == Some(id.as_str()),
                 id,
                 nombre,
             });
@@ -257,9 +272,11 @@ impl Backend for Wasapi {
                 silencio: m.volumen.GetMute().map(|b| b.as_bool()).unwrap_or(false),
             }
         });
+        let entradas = self.entradas();
         let Some(d) = self.refrescar_dispositivo() else {
             return Lectura {
                 microfono,
+                entradas,
                 ..Default::default()
             };
         };
@@ -277,6 +294,7 @@ impl Backend for Wasapi {
                 general: Some(general),
                 microfono,
                 salidas,
+                entradas,
                 sesiones: lista,
             };
         };
@@ -338,6 +356,7 @@ impl Backend for Wasapi {
             general: Some(general),
             microfono,
             salidas,
+            entradas,
             sesiones: lista,
         }
     }
@@ -402,26 +421,39 @@ impl Backend for Wasapi {
         if !self.salidas().iter().any(|s| s.id == id) {
             return;
         }
-        unsafe {
-            let Ok(configuracion) =
-                CoCreateInstance::<_, IPolicyConfig>(&CLSID_POLICY_CONFIG, None, CLSCTX_ALL)
-            else {
-                return;
-            };
-            let id = HSTRING::from(id);
-            // Los tres roles: así cambian juntos la música, los juegos y las llamadas.
-            for rol in [eConsole, eMultimedia, eCommunications] {
-                let _ = politica::usar_por_defecto(&configuracion, PCWSTR(id.as_ptr()), rol);
-            }
-        }
+        establecer_por_defecto(id);
         // Los cambios que vengan atrás (por ejemplo, de una escena) ya van a la salida y sesiones nuevas.
         self.refrescar_dispositivo();
         let _ = self.leer();
     }
 
+    fn elegir_entrada(&mut self, id: &str) {
+        if !self.entradas().iter().any(|e| e.id == id) {
+            return;
+        }
+        establecer_por_defecto(id);
+        self.refrescar_microfono();
+    }
+
     fn icono(&mut self, clave: &str) -> Option<Vec<u8>> {
         let ruta = self.rutas_por_clave.get(clave)?;
         unsafe { icono_png(ruta) }
+    }
+}
+
+/// Cambia el dispositivo predeterminado de Windows (sirve tanto para salidas como para micrófonos).
+fn establecer_por_defecto(id: &str) {
+    unsafe {
+        let Ok(configuracion) =
+            CoCreateInstance::<_, IPolicyConfig>(&CLSID_POLICY_CONFIG, None, CLSCTX_ALL)
+        else {
+            return;
+        };
+        let id = HSTRING::from(id);
+        // Los tres roles: así cambian juntos la música, los juegos y las llamadas.
+        for rol in [eConsole, eMultimedia, eCommunications] {
+            let _ = politica::usar_por_defecto(&configuracion, PCWSTR(id.as_ptr()), rol);
+        }
     }
 }
 

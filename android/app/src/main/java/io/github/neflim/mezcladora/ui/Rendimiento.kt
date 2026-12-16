@@ -3,6 +3,7 @@ package io.github.neflim.mezcladora.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -19,6 +21,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,13 +39,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.neflim.mezcladora.MezcladoraViewModel
 import io.github.neflim.mezcladora.nucleo.Gpu
+import io.github.neflim.mezcladora.nucleo.Proceso
 import io.github.neflim.mezcladora.nucleo.Rendimiento
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val Argentina: Locale = Locale.forLanguageTag("es-AR")
 
 /** MB → «9,6 GB». */
 private fun gb(mb: Long): String = "%.1f GB".format(Argentina, mb / 1024f)
+
+/** MB → «420 MB» o «2,1 GB». */
+private fun memoriaCorta(mb: Long): String = if (mb >= 1024) gb(mb) else "$mb MB"
+
+private fun cpuCorta(cpu: Float): String =
+    if (cpu in 0.05f..9.94f) "%.1f%%".format(Argentina, cpu) else "${cpu.roundToInt()}%"
 
 private fun colorTemperatura(grados: Int): Color = when {
     grados >= 83 -> Rojo
@@ -123,13 +137,103 @@ fun PantallaRendimiento(vm: MezcladoraViewModel) {
                 Medida("Uso", "${r.cpu}%", r.cpu / 100f)
             }
         }
-        item {
+        item(key = "ram") {
             Tarjeta(Modifier.testTag("ram")) {
                 Titulo("Memoria RAM")
                 val total = r.ramTotal.coerceAtLeast(1)
                 Medida("En uso", "${gb(r.ramUsada)} de ${gb(r.ramTotal)}", r.ramUsada.toFloat() / total)
             }
         }
+        if (r.procesos.isNotEmpty()) {
+            item(key = "procesos") { TarjetaProcesos(r) }
+        }
+    }
+}
+
+/** Los 5 programas que más CPU o RAM están usando en este momento. */
+@Composable
+private fun TarjetaProcesos(r: Rendimiento) {
+    var porRam by remember { mutableStateOf(false) }
+    val lista = remember(r.procesos, porRam) {
+        if (porRam) {
+            r.procesos.sortedWith(compareByDescending<Proceso> { it.ram }.thenByDescending { it.cpu }).take(5)
+        } else {
+            r.procesos.sortedWith(compareByDescending<Proceso> { it.cpu }.thenByDescending { it.ram }).take(5)
+        }
+    }
+    val ramTotal = r.ramTotal.coerceAtLeast(1)
+    Tarjeta(Modifier.testTag("procesos")) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Titulo("Qué consume más", Modifier.weight(1f))
+            PastillaMetrica("CPU", elegido = !porRam, etiqueta = "procesos-cpu") { porRam = false }
+            PastillaMetrica("RAM", elegido = porRam, etiqueta = "procesos-ram") { porRam = true }
+        }
+        lista.forEachIndexed { i, p ->
+            val fraccion = if (porRam) {
+                p.ram.toFloat() / ramTotal
+            } else {
+                p.cpu / 100f
+            }.coerceIn(0f, 1f)
+            val colorBarra = when {
+                !porRam && p.cpu >= 70f -> Rojo
+                !porRam && p.cpu >= 40f -> Ambar
+                porRam && fraccion >= 0.45f -> Ambar
+                else -> Blanco
+            }
+            Column(Modifier.testTag("proceso-$i"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        p.nombre,
+                        Modifier.weight(1f),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val principal = if (porRam) memoriaCorta(p.ram) else cpuCorta(p.cpu)
+                    val secundario = if (porRam) cpuCorta(p.cpu) else memoriaCorta(p.ram)
+                    Text(secundario, color = Gris, fontSize = 12.sp)
+                    Text(principal, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .drawBehind {
+                            drawRect(Color(0xFF1C1C1C))
+                            if (fraccion > 0f) {
+                                val radio = size.height / 2f
+                                drawRoundRect(
+                                    color = colorBarra,
+                                    size = Size(size.width * fraccion, size.height),
+                                    cornerRadius = CornerRadius(radio, radio),
+                                )
+                            }
+                        },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PastillaMetrica(texto: String, elegido: Boolean, etiqueta: String, alTocar: () -> Unit) {
+    val forma = RoundedCornerShape(50)
+    Box(
+        Modifier
+            .clip(forma)
+            .background(if (elegido) Blanco else Color(0xFF191919))
+            .border(1.dp, if (elegido) Blanco else Color(0xFF2C2C2C), forma)
+            .clickable(onClick = alTocar)
+            .testTag(etiqueta)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(texto, color = if (elegido) Negro else Gris, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
