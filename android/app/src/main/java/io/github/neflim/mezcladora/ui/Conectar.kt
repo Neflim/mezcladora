@@ -48,20 +48,20 @@ fun PantallaBuscar(vm: MezcladoraViewModel) {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
+        item(key = "encabezado") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Mezcladora", fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 Nota("Controlá desde acá el volumen de cada app de tu PC.")
             }
         }
         vm.aviso?.let { texto ->
-            item {
+            item(key = "aviso") {
                 Tarjeta { Nota(texto, color = Ambar) }
             }
         }
-        item { Titulo("PCs en tu Wi-Fi") }
+        item(key = "titulo-wifi") { Titulo("PCs en tu Wi-Fi") }
         if (vm.encontradas.isEmpty()) {
-            item {
+            item(key = "buscando") {
                 Tarjeta {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         CircularProgressIndicator(Modifier.size(18.dp), color = Gris, strokeWidth = 2.dp)
@@ -73,7 +73,7 @@ fun PantallaBuscar(vm: MezcladoraViewModel) {
                 }
             }
         }
-        items(vm.encontradas, key = { it.nombre }) { pc ->
+        items(vm.encontradas, key = { "pc-${it.nombre}" }) { pc ->
             Tarjeta(
                 Modifier
                     .clip(RoundedCornerShape(16.dp))
@@ -89,8 +89,8 @@ fun PantallaBuscar(vm: MezcladoraViewModel) {
                 }
             }
         }
-        item { Titulo("O escribí la IP de la PC") }
-        item {
+        item(key = "titulo-ip") { Titulo("O escribí la IP de la PC") }
+        item(key = "campo-ip") {
             Tarjeta {
                 Nota("Aparece al tocar el ícono de la Mezcladora, al lado del reloj de la PC.")
                 Campo(

@@ -130,6 +130,7 @@ shell(f"am start -W -n {ACTIVIDAD}")
 print("1. Conectar escribiendo la IP")
 campo = exigir(buscar("ip"), "el campo de la IP")
 tocar(campo)
+time.sleep(0.5)
 shell("input text 10.0.2.2")
 captura("1-buscar")
 shell("input keyevent 66")  # Enter: «Conectar» desde el teclado
