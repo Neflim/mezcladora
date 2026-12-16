@@ -31,6 +31,8 @@ pub struct Sesion {
     pub silencio: bool,
     /// `true` si la sesión está reproduciendo audio ahora (`AudioSessionStateActive`).
     pub activa: bool,
+    /// `true` si pertenece a la salida predeterminada actual (`eMultimedia`).
+    pub en_principal: bool,
 }
 
 pub enum Cambio {
@@ -86,24 +88,34 @@ pub trait Backend {
     fn icono(&mut self, clave: &str) -> Option<Vec<u8>>;
 }
 
-/// Junta las sesiones de una misma app. Si una app tiene sesiones activas e inactivas,
-/// prioriza las activas para que una sesión vieja en otra salida no pise el volumen real.
-/// Dentro del mismo grupo, el volumen que se muestra es el más alto y está en silencio solo
-/// si todas lo están. Ordena por nombre, con los sonidos de Windows al final.
+fn rango_sesion(s: &Sesion) -> u8 {
+    match (s.activa, s.en_principal) {
+        (true, true) => 3,
+        (true, false) => 2,
+        (false, true) => 1,
+        (false, false) => 0,
+    }
+}
+
+/// Junta las sesiones de una misma app con prioridad de 4 niveles:
+/// 1) activa en la salida principal, 2) activa en otra salida (Chat, Sonar, enrutada),
+/// 3) inactiva en la salida principal, 4) inactiva en otra salida.
+/// Así una sesión vieja e inactiva en otro dispositivo nunca pisa el volumen real de la app.
 pub fn agrupar(sesiones: &[Sesion]) -> Vec<App> {
     struct Acumulado {
         app: App,
-        tiene_activa: bool,
+        rango: u8,
     }
     let mut acumulados: Vec<Acumulado> = Vec::new();
     for s in sesiones {
+        let r = rango_sesion(s);
         match acumulados.iter_mut().find(|a| a.app.id == s.clave) {
             Some(ac) => {
-                if s.activa && !ac.tiene_activa {
+                if r > ac.rango {
                     ac.app.volumen = s.volumen;
                     ac.app.silencio = s.silencio;
-                    ac.tiene_activa = true;
-                } else if s.activa == ac.tiene_activa {
+                    ac.rango = r;
+                } else if r == ac.rango {
                     ac.app.volumen = ac.app.volumen.max(s.volumen);
                     ac.app.silencio &= s.silencio;
                 }
@@ -115,7 +127,7 @@ pub fn agrupar(sesiones: &[Sesion]) -> Vec<App> {
                     volumen: s.volumen,
                     silencio: s.silencio,
                 },
-                tiene_activa: s.activa,
+                rango: r,
             }),
         }
     }
@@ -309,11 +321,13 @@ mod pruebas {
             volumen,
             silencio,
             activa: true,
+            en_principal: true,
         }
     }
 
     #[test]
-    fn prioriza_sesion_activa_sobre_inactiva_en_otra_salida() {
+    fn prioriza_sesion_activa_y_salida_principal_sobre_inactiva_vieja() {
+        // Sesión activa (0.3) pisa a inactiva vieja (1.0).
         let apps = agrupar(&[
             Sesion {
                 clave: "chrome.exe".into(),
@@ -321,6 +335,7 @@ mod pruebas {
                 volumen: 1.0,
                 silencio: false,
                 activa: false,
+                en_principal: true,
             },
             Sesion {
                 clave: "chrome.exe".into(),
@@ -328,9 +343,31 @@ mod pruebas {
                 volumen: 0.3,
                 silencio: false,
                 activa: true,
+                en_principal: true,
             },
         ]);
         assert_eq!(apps[0].volumen, 0.3);
+
+        // Si ambas están inactivas, la de la salida principal (0.4) pisa a la de otra salida (0.95).
+        let steam = agrupar(&[
+            Sesion {
+                clave: "steamwebhelper.exe".into(),
+                nombre: "Steam".into(),
+                volumen: 0.95,
+                silencio: false,
+                activa: false,
+                en_principal: false,
+            },
+            Sesion {
+                clave: "steamwebhelper.exe".into(),
+                nombre: "Steam".into(),
+                volumen: 0.4,
+                silencio: false,
+                activa: false,
+                en_principal: true,
+            },
+        ]);
+        assert_eq!(steam[0].volumen, 0.4);
     }
 
     #[test]

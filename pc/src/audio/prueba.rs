@@ -22,6 +22,7 @@ impl Prueba {
             volumen,
             silencio: false,
             activa: true,
+            en_principal: true,
         };
         let salida = |id: &str, nombre: &str, activa| SalidaAudio {
             id: id.into(),

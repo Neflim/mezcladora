@@ -185,7 +185,7 @@ fun PantallaCodigo(vm: MezcladoraViewModel) {
             onValueChange = vm::escribirCodigo,
             modifier = Modifier.focusRequester(foco).testTag("codigo"),
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             textStyle = TextStyle(
                 color = Texto,
                 fontSize = 34.sp,

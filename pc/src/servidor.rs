@@ -241,6 +241,9 @@ async fn sesion(lector: BufReader<OwnedReadHalf>, mut escritura: OwnedWriteHalf,
     let mut medios = s.medios.clone();
     let mut rendimiento = s.rendimiento.clone();
     let mut revocar = s.revocar.clone();
+    // Si antes hubo un «Olvidar celus emparejados», el `watch::Receiver` base todavía tenía
+    // ese cambio pendiente: lo marcamos como visto para no expulsar a celus recién conectados.
+    let _ = revocar.borrow_and_update();
     estado.mark_changed();
     discord.mark_changed();
     if !hablando.borrow().is_empty() {
@@ -391,5 +394,143 @@ async fn leer_comandos(
         if !enviado {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use std::sync::Mutex;
+
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::{TcpListener, TcpStream};
+
+    use super::*;
+
+    struct AvisosPrueba {
+        ultimo_codigo: Mutex<Option<String>>,
+    }
+
+    impl Avisos for AvisosPrueba {
+        fn mostrar_codigo(&self, codigo: &str, _celu: &str) {
+            *self.ultimo_codigo.lock().unwrap() = Some(codigo.to_string());
+        }
+        fn cerrar_codigo(&self) {}
+    }
+
+    #[tokio::test]
+    async fn permite_reemparejar_y_reconectar_despues_de_olvidar_celus() {
+        let carpeta = std::env::temp_dir().join(format!(
+            "mezcladora-revocar-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&carpeta).unwrap();
+
+        let (estado_tx, estado_rx) = watch::channel(Arc::new(Estado::default()));
+        let (_niveles_tx, niveles_rx) = watch::channel(Arc::new(Niveles::default()));
+        let (comandos_tx, _comandos_rx) = std::sync::mpsc::channel();
+        let (_discord_tx, discord_rx) = watch::channel(Arc::new(EstadoDiscord::default()));
+        let (_hablando_tx, hablando_rx) = watch::channel(Arc::new(Vec::new()));
+        let (comandos_discord_tx, _comandos_discord_rx) = std::sync::mpsc::channel();
+        let (_medios_tx, medios_rx) = watch::channel(Arc::new(None));
+        let (comandos_medios_tx, _comandos_medios_rx) = std::sync::mpsc::channel();
+        let (_rend_tx, rend_rx) = watch::channel(Arc::new(Rendimiento::default()));
+        let (despertar_rend_tx, _despertar_rend_rx) = std::sync::mpsc::channel();
+        let (revocar_tx, revocar_rx) = watch::channel(0u64);
+
+        let avisos = Arc::new(AvisosPrueba {
+            ultimo_codigo: Mutex::new(None),
+        });
+        struct AvisosRef(Arc<AvisosPrueba>);
+        impl Avisos for AvisosRef {
+            fn mostrar_codigo(&self, c: &str, n: &str) {
+                self.0.mostrar_codigo(c, n);
+            }
+            fn cerrar_codigo(&self) {
+                self.0.cerrar_codigo();
+            }
+        }
+
+        let servidor = Arc::new(Servidor {
+            pc: "PC-TEST".into(),
+            estado: estado_rx,
+            niveles: niveles_rx,
+            iconos: Arc::new(Mutex::new(HashMap::new())),
+            comandos: comandos_tx,
+            discord: discord_rx,
+            hablando: hablando_rx,
+            comandos_discord: comandos_discord_tx,
+            medios: medios_rx,
+            comandos_medios: comandos_medios_tx,
+            rendimiento: rend_rx,
+            despertar_rendimiento: despertar_rend_tx,
+            clientes: Arc::new(AtomicUsize::new(0)),
+            emparejados: Arc::new(Mutex::new(Emparejados::cargar(&carpeta))),
+            revocar: revocar_rx,
+            avisos: Box::new(AvisosRef(avisos.clone())),
+            emparejando: AtomicBool::new(false),
+        });
+
+        let escucha = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = escucha.local_addr().unwrap();
+        let tarea = tokio::spawn(correr(escucha, servidor.clone()));
+
+        // Simulamos «Olvidar los celus emparejados» ANTES de que llegue el nuevo celu.
+        revocar_tx.send_modify(|n| *n += 1);
+        let _ = estado_tx.send(Arc::new(Estado::default()));
+
+        // Conectamos un celu nuevo y completamos el código: NO debe ser expulsado por el «Olvidar» previo.
+        let mut cliente = BufReader::new(TcpStream::connect(addr).await.unwrap());
+        cliente
+            .get_mut()
+            .write_all(b"{\"tipo\":\"hola\",\"equipo\":\"celu-1\",\"nombre\":\"Pixel\",\"token\":null}\n")
+            .await
+            .unwrap();
+        let mut linea = String::new();
+        cliente.read_line(&mut linea).await.unwrap();
+        assert!(linea.contains("\"pedir_codigo\""), "esperaba pedir_codigo: {linea}");
+
+        let codigo = avisos.ultimo_codigo.lock().unwrap().clone().unwrap();
+        cliente
+            .get_mut()
+            .write_all(format!("{{\"tipo\":\"codigo\",\"codigo\":\"{codigo}\"}}\n").as_bytes())
+            .await
+            .unwrap();
+
+        linea.clear();
+        cliente.read_line(&mut linea).await.unwrap();
+        assert!(linea.contains("\"emparejado\""), "esperaba emparejado: {linea}");
+
+        linea.clear();
+        cliente.read_line(&mut linea).await.unwrap();
+        assert!(
+            linea.contains("\"estado\""),
+            "después de emparejar debía recibir estado y no rechazado: {linea}"
+        );
+
+        // Si ahora SÍ tocan «Olvidar» mientras está conectado, ahí sí debe ser expulsado.
+        revocar_tx.send_modify(|n| *n += 1);
+        let mut expulsado = false;
+        for _ in 0..8 {
+            linea.clear();
+            let n = timeout(Duration::from_secs(2), cliente.read_line(&mut linea))
+                .await
+                .unwrap()
+                .unwrap();
+            if n == 0 {
+                break;
+            }
+            if linea.contains("\"rechazado\"") {
+                expulsado = true;
+                break;
+            }
+        }
+        assert!(expulsado, "un Olvidar durante la sesión activa debe expulsar al celu");
+
+        tarea.abort();
+        let _ = std::fs::remove_dir_all(&carpeta);
     }
 }

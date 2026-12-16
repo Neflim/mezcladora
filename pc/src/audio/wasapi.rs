@@ -29,7 +29,7 @@ use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, I
 use windows::core::{GUID, HSTRING, Interface, PCWSTR, PWSTR};
 
 use super::{Backend, CLAVE_SISTEMA, Cambio, Lectura, NivelesCrudos, Sesion};
-use crate::protocolo::{Control, ID_GENERAL, ID_MICROFONO, SalidaAudio};
+use crate::protocolo::{Control, ID_GENERAL, ID_MICROFONO, SalidaAudio, redondear};
 
 /// El micrófono predeterminado.
 #[derive(Clone)]
@@ -96,6 +96,7 @@ struct Dispositivo {
 
 struct SesionViva {
     clave: String,
+    instancia: String,
     grupo: GUID,
     volumen: ISimpleAudioVolume,
     medidor: Option<IAudioMeterInformation>,
@@ -105,12 +106,15 @@ pub struct Wasapi {
     enumerador: IMMDeviceEnumerator,
     dispositivo: Option<Dispositivo>,
     microfono: Option<Microfono>,
-    /// Gestores de sesiones de otras salidas activas (comunicaciones, auriculares duales,
-    /// salidas virtuales como Sonar/VoiceMeeter o apps enrutadas por Windows).
+    /// Gestores de sesiones de otras salidas activas que tengan audio en curso.
     gestores_extra: HashMap<String, IAudioSessionManager2>,
     /// Nombre de cada salida de audio, por id.
     nombres_salida: HashMap<String, String>,
     sesiones: Vec<SesionViva>,
+    /// Último `(volumen, silencio)` observado por instancia de sesión WASAPI.
+    /// Detecta cambios hechos desde el mezclador de Windows 11 en apps con sesiones
+    /// duplicadas (como Steam o ZapFast) para reflejarlos enseguida en el celu.
+    anteriores_sesion: HashMap<String, (f32, bool)>,
     /// Ruta del .exe de cada proceso (los que no se pueden abrir quedan en `None`).
     rutas: HashMap<u32, Option<String>>,
     /// Nombre lindo de cada .exe, por ruta.
@@ -131,6 +135,7 @@ impl Wasapi {
                 gestores_extra: HashMap::new(),
                 nombres_salida: HashMap::new(),
                 sesiones: Vec::new(),
+                anteriores_sesion: HashMap::new(),
                 rutas: HashMap::new(),
                 nombres: HashMap::new(),
                 rutas_por_clave: HashMap::new(),
@@ -267,24 +272,18 @@ impl Wasapi {
             .clone()
     }
 
-    fn id_rol(&self, rol: windows::Win32::Media::Audio::ERole) -> Option<String> {
-        let disp = unsafe { self.enumerador.GetDefaultAudioEndpoint(eRender, rol) }.ok()?;
-        unsafe { disp.GetId() }
-            .map(|p| unsafe { tomar_texto(p) })
-            .ok()
-    }
-
     fn leer_sesiones_de_gestor(
         &mut self,
+        disp_id: &str,
         gestor: &IAudioSessionManager2,
-        mostrar_inactivas: bool,
+        en_principal: bool,
         lista: &mut Vec<Sesion>,
+        leidas: &mut Vec<(String, String, f32, bool)>,
         pids: &mut HashSet<u32>,
-    ) -> bool {
-        let Ok(enumerador) = (unsafe { gestor.GetSessionEnumerator() }) else {
-            return false;
-        };
+    ) -> Option<usize> {
+        let enumerador = unsafe { gestor.GetSessionEnumerator() }.ok()?;
         let cantidad = unsafe { enumerador.GetCount() }.unwrap_or(0);
+        let mut encontradas = 0usize;
         for i in 0..cantidad {
             let Ok(control) = (unsafe { enumerador.GetSession(i) }) else {
                 continue;
@@ -322,6 +321,10 @@ impl Wasapi {
                 }
             };
 
+            let instancia_raw = unsafe { control2.GetSessionInstanceIdentifier() }
+                .map(|p| unsafe { tomar_texto(p) })
+                .unwrap_or_else(|_| format!("{clave}#{i}"));
+            let instancia = format!("{disp_id}|{instancia_raw}");
             let grupo = unsafe { control2.GetGroupingParam() }.unwrap_or_default();
             let (nivel_volumen, silencio) = unsafe {
                 (
@@ -329,44 +332,50 @@ impl Wasapi {
                     volumen.GetMute().map(|b| b.as_bool()).unwrap_or(false),
                 )
             };
-            if mostrar_inactivas || activa {
+            encontradas += 1;
+            if en_principal || activa {
                 lista.push(Sesion {
                     clave: clave.clone(),
                     nombre,
                     volumen: nivel_volumen,
                     silencio,
                     activa,
+                    en_principal,
                 });
             }
+            leidas.push((clave.clone(), instancia.clone(), nivel_volumen, silencio));
             self.sesiones.push(SesionViva {
                 clave,
+                instancia,
                 grupo,
                 volumen,
                 medidor,
             });
         }
-        true
+        Some(encontradas)
     }
 
     fn recargar_sesiones(&mut self) -> Vec<Sesion> {
         self.sesiones.clear();
         let mut lista = Vec::new();
+        let mut leidas: Vec<(String, String, f32, bool)> = Vec::new();
         let mut pids = HashSet::new();
         let mut principal_id = None;
 
         if let Some(d) = self.dispositivo.clone() {
             principal_id = Some(d.id.clone());
-            if !self.leer_sesiones_de_gestor(&d.sesiones, true, &mut lista, &mut pids) {
+            if self
+                .leer_sesiones_de_gestor(&d.id, &d.sesiones, true, &mut lista, &mut leidas, &mut pids)
+                .is_none()
+            {
                 self.dispositivo = None;
             }
         }
 
-        // También recorremos el resto de salidas activas: cubre auriculares con canal Chat
-        // (`eCommunications`), apps enrutadas a otra salida en Windows 11 y mezcladores virtuales
-        // (Sonar, VoiceMeeter, etc.).
-        let id_comm = self.id_rol(eCommunications);
-        let id_console = self.id_rol(eConsole);
-        let mut activas = HashSet::new();
+        // En el resto de salidas activas solo mostramos apps que estén sonando ahora
+        // (`AudioSessionStateActive`) y soltamos el gestor COM en cuanto una salida queda vacía,
+        // para no retener sesiones viejas de Windows 11 tras cambiar entre monitor y auriculares.
+        let mut con_sesiones = HashSet::new();
         if let Ok(coleccion) =
             (unsafe { self.enumerador.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) })
         {
@@ -381,29 +390,84 @@ impl Wasapi {
                 if principal_id.as_deref() == Some(id.as_str()) {
                     continue;
                 }
-                activas.insert(id.clone());
                 let gestor = if let Some(g) = self.gestores_extra.get(&id).cloned() {
                     g
-                } else if let Ok(g) = unsafe { disp.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) } {
-                    self.gestores_extra.insert(id.clone(), g.clone());
+                } else if let Ok(g) =
+                    unsafe { disp.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) }
+                {
                     g
                 } else {
                     continue;
                 };
-                let es_rol_defecto =
-                    id_comm.as_deref() == Some(id.as_str()) || id_console.as_deref() == Some(id.as_str());
-                if !self.leer_sesiones_de_gestor(&gestor, es_rol_defecto, &mut lista, &mut pids) {
-                    self.gestores_extra.remove(&id);
+                match self.leer_sesiones_de_gestor(
+                    &id,
+                    &gestor,
+                    false,
+                    &mut lista,
+                    &mut leidas,
+                    &mut pids,
+                ) {
+                    Some(n) if n > 0 => {
+                        con_sesiones.insert(id.clone());
+                        self.gestores_extra.entry(id).or_insert(gestor);
+                    }
+                    _ => {
+                        self.gestores_extra.remove(&id);
+                    }
                 }
             }
         }
-        self.gestores_extra.retain(|id, _| activas.contains(id));
+        self.gestores_extra.retain(|id, _| con_sesiones.contains(id));
+
+        // Si en Windows 11 el usuario movió uno de dos deslizadores duplicados (ej. Steam o ZapFast)
+        // desde la PC, detectamos qué sesión cambió y sincronizamos sus sesiones hermanas para que
+        // el celu refleje el cambio enseguida (en vez de quedar tapado por el máximo de la otra).
+        let cambios_pc = detectar_cambios_desde_pc(&self.anteriores_sesion, &leidas);
+        if !cambios_pc.is_empty() {
+            let evento = GUID::default();
+            for (clave, (nuevo_vol, nuevo_sil)) in &cambios_pc {
+                for (s, (_, _, vol_leida, sil_leida)) in
+                    self.sesiones.iter().zip(leidas.iter_mut())
+                {
+                    if &s.clave != clave {
+                        continue;
+                    }
+                    if let Some(v) = *nuevo_vol
+                        && (redondear(*vol_leida) - redondear(v)).abs() >= 0.005
+                    {
+                        let _ = unsafe { s.volumen.SetMasterVolume(v, &evento) };
+                        *vol_leida = v;
+                    }
+                    if let Some(sil) = *nuevo_sil
+                        && *sil_leida != sil
+                    {
+                        let _ = unsafe { s.volumen.SetMute(sil, &evento) };
+                        *sil_leida = sil;
+                    }
+                }
+                for item in &mut lista {
+                    if &item.clave == clave {
+                        if let Some(v) = *nuevo_vol {
+                            item.volumen = v;
+                        }
+                        if let Some(sil) = *nuevo_sil {
+                            item.silencio = sil;
+                        }
+                    }
+                }
+            }
+        }
+
+        self.anteriores_sesion = leidas
+            .into_iter()
+            .map(|(_, inst, vol, sil)| (inst, (redondear(vol), sil)))
+            .collect();
         // Los procesos que ya no están se olvidan (Windows puede reusar sus números).
         self.rutas.retain(|pid, _| pids.contains(pid));
         lista
     }
 
-    fn aplicar_a_sesiones(&self, id: &str, cambio: &Cambio, evento: &GUID) -> (usize, bool) {
+    fn aplicar_a_sesiones(&mut self, id: &str, cambio: &Cambio, evento: &GUID) -> (usize, bool) {
         let nulo = GUID::default();
         let grupos: Vec<GUID> = if id == CLAVE_SISTEMA {
             Vec::new()
@@ -434,6 +498,11 @@ impl Wasapi {
             };
             if res.is_err() {
                 hubo_error = true;
+            } else if let Some(registro) = self.anteriores_sesion.get_mut(&s.instancia) {
+                match *cambio {
+                    Cambio::Volumen(v) => registro.0 = redondear(v),
+                    Cambio::Silencio(sil) => registro.1 = sil,
+                }
             }
         }
         (aplicadas, hubo_error)
@@ -552,6 +621,12 @@ impl Backend for Wasapi {
         if !self.salidas().iter().any(|s| s.id == id) {
             return;
         }
+        // Soltamos las referencias COM a las sesiones viejas antes de cambiar la salida
+        // para que Windows 11 pueda cerrarlas o migrarlas sin dejar entradas fantasma.
+        self.sesiones.clear();
+        self.gestores_extra.clear();
+        self.anteriores_sesion.clear();
+        self.dispositivo = None;
         establecer_por_defecto(id);
         // Los cambios que vengan atrás (por ejemplo, de una escena) ya van a la salida y sesiones nuevas.
         self.refrescar_dispositivo();
@@ -570,6 +645,32 @@ impl Backend for Wasapi {
         let ruta = self.rutas_por_clave.get(clave)?;
         unsafe { icono_png(ruta) }
     }
+}
+
+/// Detecta si alguna sesión que ya conocíamos cambió de volumen o silencio desde Windows
+/// (para mantener sincronizadas las sesiones duplicadas de apps como Steam o ZapFast).
+fn detectar_cambios_desde_pc(
+    anteriores: &HashMap<String, (f32, bool)>,
+    leidas: &[(String, String, f32, bool)],
+) -> HashMap<String, (Option<f32>, Option<bool>)> {
+    let mut cambios: HashMap<String, (Option<f32>, Option<bool>)> = HashMap::new();
+    for (clave, instancia, vol, sil) in leidas {
+        let Some(&(ant_vol, ant_sil)) = anteriores.get(instancia) else {
+            continue;
+        };
+        let vol_cambio = (redondear(*vol) - ant_vol).abs() >= 0.005;
+        let sil_cambio = *sil != ant_sil;
+        if vol_cambio || sil_cambio {
+            let entrada = cambios.entry(clave.clone()).or_insert((None, None));
+            if vol_cambio {
+                entrada.0 = Some(*vol);
+            }
+            if sil_cambio {
+                entrada.1 = Some(*sil);
+            }
+        }
+    }
+    cambios
 }
 
 /// Devuelve `true` si la llamada a WASAPI falló (por ejemplo, dispositivo desconectado).
@@ -878,5 +979,23 @@ mod pruebas {
             ),
             None
         );
+    }
+
+    #[test]
+    fn detecta_cambio_desde_pc_en_una_de_dos_sesiones_duplicadas() {
+        let mut anteriores = HashMap::new();
+        anteriores.insert("dev1|steam-1".into(), (0.4, false));
+        anteriores.insert("dev1|steam-2".into(), (0.4, false));
+
+        // El usuario bajó solo uno de los dos deslizadores de Steam en Windows 11 (40% → 15%).
+        let leidas = vec![
+            ("steamwebhelper.exe".into(), "dev1|steam-1".into(), 0.15, false),
+            ("steamwebhelper.exe".into(), "dev1|steam-2".into(), 0.4, false),
+            // Una sesión recién nacida al 100% no debe disparar cambio falso.
+            ("chrome.exe".into(), "dev1|chrome-nueva".into(), 1.0, false),
+        ];
+        let cambios = detectar_cambios_desde_pc(&anteriores, &leidas);
+        assert_eq!(cambios.get("steamwebhelper.exe"), Some(&(Some(0.15), None)));
+        assert!(!cambios.contains_key("chrome.exe"));
     }
 }

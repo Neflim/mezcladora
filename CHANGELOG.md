@@ -2,6 +2,19 @@
 
 Qué cambió en cada versión de la Mezcladora. Lo más nuevo va arriba.
 
+## 0.5.4 (16/12/2026)
+
+Correcciones críticas de emparejamiento y audio en Windows 11.
+
+- **Reconexión y reemparejamiento tras «Olvidar los celus emparejados» (`pc/src/servidor.rs`)**:
+  - Corregido el bug por el cual el canal `revocar` (`tokio::sync::watch`) dejaba el evento pendiente para futuras conexiones, expulsando instantáneamente con *«Este celu fue olvidado desde la PC»* a cualquier celular recién emparejado hasta reiniciar `mezcladora.exe`. Ahora se marca como visto al iniciar cada sesión (cubierto con test asíncrono dedicado).
+- **Sincronización PC → celular para apps con sesiones duplicadas en Windows 11 (`pc/src/audio/wasapi.rs`, `pc/src/audio/mod.rs`)**:
+  - Seguimiento por instancia de sesión WASAPI (`GetSessionInstanceIdentifier`): cuando el usuario mueve uno de los deslizadores duplicados de Windows 11 (como Steam o ZapFast) desde la PC, se sincroniza con las sesiones hermanas y se actualiza al instante en el celular en vez de quedar tapado por el valor más alto.
+  - Prioridad de 4 niveles al agrupar sesiones (activa en principal > activa en secundaria > inactiva en principal > inactiva en secundaria), evitando que una sesión inactiva vieja en otro dispositivo pise el volumen real.
+  - Al cambiar de salida de audio se liberan primero todas las referencias COM a sesiones y gestores secundarios, y no se retienen gestores COM en salidas sin audio, reduciendo sesiones fantasma en Windows 11.
+- **Código de emparejamiento sin avisos falsos de gestores de contraseñas (`Conectar.kt`)**:
+  - El campo de 4 dígitos usa `KeyboardType.Number` en lugar de `NumberPassword` para que Bitwarden u otros gestores no pregunten si querés guardar el código como contraseña.
+
 ## 0.5.3 (15/12/2026)
 
 Actualizaciones en 1 clic desde PC y Android.
