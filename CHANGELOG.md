@@ -1,0 +1,46 @@
+# Cambios
+
+Qué cambió en cada versión de la Mezcladora. Lo más nuevo va arriba.
+
+## 0.3.1 (15/12/2026)
+
+Auditoría completa, correcciones de bugs, seguridad y optimizaciones en PC, Android, scripts y CI/CD.
+
+- **Programa de la PC (`pc/` — Rust / Windows)**:
+  - **Revocación inmediata**: «Olvidar los celus emparejados» ahora desconecta al instante a los teléfonos conectados en vez de dejarlos activos.
+  - **IP siempre al día y sin fugas en la bandeja**: la IP local se refresca al abrir el menú (y actualiza el tooltip con `NIM_MODIFY`), y el ícono `HICON` se carga una sola vez y se libera con `DestroyIcon`.
+  - **Rendimiento y FPS sin trabajo en reposo**: el callback ETW descarta cuadros sin bloquear el mutex cuando no hay celus conectados, se cierra el handle con `CloseTrace`, se reinicia el baseline de CPU al reconectar (250 ms), se evita posible underflow en memoria y se llama a `nvmlShutdown` al fallar o cerrar.
+  - **Discord más eficiente y resistente**: se eliminó el bucle fijo cada 15 ms (ahora usa `recv_timeout` adaptativo y solo publica cuando hay cambios), no se borra el `refresh_token` ante cortes de internet transitorios, y se agregó tope máximo de 2 MiB + `checked_add` en tramas IPC.
+  - **Audio y Medios**: en reposo los hilos de Medios y Rendimiento no despiertan (0% CPU) y el de Audio pasa a leer cada 5 s; en silencio el medidor manda un latido cada 2 s en lugar de 10 paquetes/s (~95% menos tráfico Wi-Fi); al cambiar de salida de audio se refrescan de inmediato las sesiones (arreglando escenas que cambian salida + volúmenes); los toques rápidos de medios ya no se bloquean 300 ms y se libera la tapa en RAM al pausar/parar.
+  - **Seguridad y estabilidad**: tope de 32 conexiones TCP simultáneas, comparación de tokens en tiempo constante, escritura atómica (`.tmp` + `rename`) en `config.json` y `discord-token.json`, recuperación segura de `Mutex`, envío inicial de `hablando` y `rendimiento` al conectar, y corrección de carrera al cerrar el cartel del código de emparejamiento.
+- **App del celu (`android/` — Kotlin / Jetpack Compose)**:
+  - **UI fluida y menor consumo de RAM**: decodificación de tapas (reescaladas a ~200 px), íconos y avatares de Discord fuera del hilo principal con un pool acotado de 2 hilos; eliminación de recomposiciones a 10 Hz y relayouts a 60 FPS en los medidores de volumen y rendimiento (`drawBehind` + `remember`).
+  - **Foco en el campo de IP**: claves estables en el `LazyColumn` de conexión para no perder el foco al escribir la IP cuando mDNS encuentra una PC.
+  - **Limpieza de sesión y escenas**: reseteo completo al cambiar de PC o al ser rechazado y protección contra carreras en `aplicarEscena()`.
+  - **Widget mejorado**: cola secuencial para toques rápidos (`+` `+` `+`), confirmación real con `EstadoNuevo` en vez de espera fija, y actualización automática del nombre de la PC.
+  - **Red, teclas y APK**: consumo de `onKeyUp` en botones de volumen físicos (sin HUD del sistema), redondeo de pasos, timeout de handshake inicial y cierre limpio en `Conexion`, captura de excepciones en `Buscador`, corrección de `NaN` en `enteroONulo`, y `isShrinkResources = true` (APK reducido de 1,62 MB a 1,21 MB).
+- **Herramientas, página y CI/CD**:
+  - Limpieza de textos y guardado atómico en `herramientas/conectar-discord.ps1`.
+  - `conectar-discord.cmd` y `.ps1` incluidos ahora junto a `habilitar-fps.*` dentro de `mezcladora-pc.zip` y en los releases de GitHub.
+  - Paginación (`--paginate --slurp`) y fallo explícito ante assets faltantes en `.github/scripts/preparar_pagina.py`, y `og:image` absoluto en `pagina/index.html`.
+
+## 0.3.0 (13/12/2026)
+
+- Controles multimedia (lo que suena en Spotify, YouTube, etc., con tapa, play/pausa, anterior y siguiente).
+- Control de micrófono y cambio de salida de audio (parlantes / auriculares) desde el celu.
+- Escenas guardadas («Modo juego», «Llamada») para aplicar de un toque.
+- Pantalla de rendimiento: CPU, RAM, placa NVIDIA (NVML) y FPS por ETW (`habilitar-fps.cmd`).
+- Widget para la pantalla de inicio de Android.
+- Lista ordenable con apps favoritas y ocultas.
+
+## 0.2.1 (12/12/2026)
+
+- HTTPS con los certificados de Windows (SChannel) al autorizar Discord.
+
+## 0.2.0 (12/12/2026)
+
+- Control individual de volumen y silencio por persona en el canal de voz de Discord, con indicador de quién habla y avatares (`conectar-discord.cmd`).
+
+## 0.1.0 (12/12/2026)
+
+- Primera versión: programa de Windows en bandeja y app Android para controlar el volumen general y de cada app por Wi-Fi local, con descubrimiento mDNS y emparejamiento por código de 4 dígitos.
