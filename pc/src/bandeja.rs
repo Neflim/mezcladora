@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::path::PathBuf;
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use tokio::sync::watch;
@@ -25,12 +26,16 @@ use windows::core::{HSTRING, PCWSTR, w};
 
 use crate::anuncio;
 use crate::config;
+use crate::discord::{ComandoDiscord, cuenta};
+use crate::discord_ui;
 use crate::emparejar::Emparejados;
+use crate::permisos;
 use crate::sistema;
 
 pub struct Datos {
     pub emparejados: Arc<Mutex<Emparejados>>,
     pub revocar: watch::Sender<u64>,
+    pub comandos_discord: Sender<ComandoDiscord>,
     pub carpeta: PathBuf,
 }
 
@@ -47,6 +52,8 @@ const AVISO_ICONO: u32 = WM_APP + 1;
 const MENU_INICIO: usize = 10;
 const MENU_OLVIDAR: usize = 11;
 const MENU_SALIR: usize = 12;
+const MENU_FPS: usize = 13;
+const MENU_DISCORD: usize = 14;
 
 /// Muestra el ícono y atiende su menú. Vuelve cuando se elige «Salir».
 pub fn correr(datos: Datos) {
@@ -213,12 +220,24 @@ fn mostrar_menu(ventana: HWND) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .cantidad();
+    let fps_ok = permisos::tiene_permiso_fps();
+    let discord_ok = cuenta::Config::cargar(&datos.carpeta).is_some();
 
     unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
         let marcado = |si: bool| -> MENU_ITEM_FLAGS { if si { MF_CHECKED } else { MF_UNCHECKED } };
         let titulo = HSTRING::from(format!("Mezcladora · {ip}"));
         let olvidar = HSTRING::from(format!("Olvidar los celus emparejados ({emparejados})"));
+        let texto_fps = if fps_ok {
+            w!("Medición de FPS habilitada")
+        } else {
+            w!("Habilitar medición de FPS…")
+        };
+        let texto_discord = if discord_ok {
+            w!("Discord configurado…")
+        } else {
+            w!("Conectar con Discord…")
+        };
         let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, &titulo);
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(
@@ -227,6 +246,20 @@ fn mostrar_menu(ventana: HWND) {
             MENU_INICIO,
             w!("Iniciar con Windows"),
         );
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        let _ = AppendMenuW(
+            menu,
+            MF_STRING | marcado(fps_ok),
+            MENU_FPS,
+            texto_fps,
+        );
+        let _ = AppendMenuW(
+            menu,
+            MF_STRING | marcado(discord_ok),
+            MENU_DISCORD,
+            texto_discord,
+        );
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let habilitado = if emparejados == 0 {
             MF_GRAYED
         } else {
@@ -262,6 +295,12 @@ fn mostrar_menu(ventana: HWND) {
                 } else {
                     sistema::error("No se pudo cambiar el inicio con Windows.");
                 }
+            }
+            MENU_FPS => {
+                permisos::habilitar_fps_interactivo(ventana);
+            }
+            MENU_DISCORD => {
+                discord_ui::abrir(datos.carpeta.clone(), datos.comandos_discord.clone());
             }
             MENU_OLVIDAR => {
                 let pregunta = HSTRING::from(format!(

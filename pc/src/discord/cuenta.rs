@@ -1,4 +1,4 @@
-//! Los datos de la app de Discord (los guarda conectar-discord.cmd en `discord.json`)
+//! Los datos de la app de Discord (se guardan desde el menú de la bandeja en `discord.json`)
 //! y el token de autorización (`discord-token.json`), los dos solo en esta PC.
 
 use std::fs;
@@ -7,6 +7,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use crate::audio::base64;
 
 fn redireccion_por_defecto() -> String {
     "http://localhost".to_string()
@@ -56,6 +58,86 @@ fn ahora() -> u64 {
 
 pub fn olvidar(carpeta: &Path) {
     let _ = fs::remove_file(archivo(carpeta));
+}
+
+/// Borra tanto la configuración (`discord.json`) como el token guardado.
+#[cfg_attr(not(any(windows, chequeo_windows)), allow(dead_code))]
+pub fn borrar_config(carpeta: &Path) -> std::io::Result<()> {
+    olvidar(carpeta);
+    match fs::remove_file(carpeta.join("discord.json")) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Comprueba Client ID + Client Secret contra Discord y los guarda en `%APPDATA%\mezcladora\discord.json`.
+/// Devuelve el nombre de la app de Discord si salió bien.
+#[cfg_attr(not(any(windows, chequeo_windows)), allow(dead_code))]
+pub fn verificar_y_guardar(
+    carpeta: &Path,
+    client_id: &str,
+    client_secret: &str,
+) -> Result<String, String> {
+    let id = client_id.trim();
+    let clave = client_secret.trim();
+    if !(15..=22).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("Ese Client ID no parece válido (son solo números, unos 18 o 19 dígitos).".into());
+    }
+    if clave.is_empty() {
+        return Err("Pegá el Client Secret de tu app de Discord.".into());
+    }
+    let agente = agente();
+    let basico = base64(format!("{id}:{clave}").as_bytes());
+    let mut respuesta = agente
+        .post("https://discord.com/api/v10/oauth2/token")
+        .header("Authorization", &format!("Basic {basico}"))
+        .send_form([("grant_type", "client_credentials"), ("scope", "identify")])
+        .map_err(|e| format!("No se pudo conectar con Discord: {e}"))?;
+    let estado = respuesta.status();
+    let texto = respuesta
+        .body_mut()
+        .read_to_string()
+        .map_err(|e| format!("No se pudo leer la respuesta de Discord: {e}"))?;
+    if !estado.is_success() {
+        if matches!(estado.as_u16(), 400 | 401) {
+            return Err(
+                "Discord no aceptó ese Client ID o Client Secret. Fijate de copiarlos de la misma app (Reset Secret genera una clave nueva)."
+                    .into(),
+            );
+        }
+        return Err(format!("Discord respondió con error {}.", estado.as_u16()));
+    }
+    let datos: Value = serde_json::from_str(&texto).unwrap_or(Value::Null);
+    let mut nombre = "Mezcladora".to_string();
+    if let Some(tok) = datos["access_token"].as_str()
+        && let Ok(mut info) = agente
+            .get("https://discord.com/api/v10/oauth2/@me")
+            .header("Authorization", &format!("Bearer {tok}"))
+            .call()
+        && info.status().is_success()
+        && let Ok(cuerpo) = info.body_mut().read_to_string()
+        && let Ok(json_info) = serde_json::from_str::<Value>(&cuerpo)
+        && let Some(n) = json_info["application"]["name"].as_str()
+        && !n.trim().is_empty()
+    {
+        nombre = n.trim().to_string();
+    }
+
+    fs::create_dir_all(carpeta).map_err(|e| format!("No se pudo crear la carpeta de datos: {e}"))?;
+    let json = serde_json::json!({
+        "client_id": id,
+        "client_secret": clave,
+        "redirect_uri": redireccion_por_defecto(),
+    });
+    let destino = carpeta.join("discord.json");
+    let temporal = destino.with_extension("json.tmp");
+    let contenido = serde_json::to_string_pretty(&json).unwrap_or_default();
+    fs::write(&temporal, contenido)
+        .and_then(|()| fs::rename(&temporal, &destino))
+        .map_err(|e| format!("No se pudo guardar discord.json: {e}"))?;
+    olvidar(carpeta);
+    Ok(nombre)
 }
 
 #[derive(Debug)]
@@ -241,6 +323,14 @@ mod pruebas {
         assert_eq!(guardado(&carpeta, &config).as_deref(), Some("vigente"));
         assert!(archivo(&carpeta).exists());
         fs::remove_dir_all(carpeta).unwrap();
+    }
+
+    #[test]
+    fn valida_client_id_y_secret_antes_de_llamar_a_discord() {
+        let carpeta = std::env::temp_dir().join(format!("mezcladora-discord-val-{}", ahora()));
+        assert!(verificar_y_guardar(&carpeta, "abc", "clave").is_err());
+        assert!(verificar_y_guardar(&carpeta, "12345", "clave").is_err());
+        assert!(verificar_y_guardar(&carpeta, "123456789012345678", "   ").is_err());
     }
 
     /// Se conecta de verdad a Discord con un cliente que no existe: si la conexión segura anda,

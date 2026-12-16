@@ -54,15 +54,6 @@ def main():
         if publicado.endswith(".zip"):
             with zipfile.ZipFile(destino, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
                 z.write(bajado, original)
-                # Los asistentes para FPS y Discord van junto con el programa de la PC.
-                if clave == "pc":
-                    for extra in (
-                        "habilitar-fps.cmd",
-                        "habilitar-fps.ps1",
-                        "conectar-discord.cmd",
-                        "conectar-discord.ps1",
-                    ):
-                        z.write(Path("herramientas") / extra, extra)
         else:
             shutil.copy(bajado, destino)
         tamano = destino.stat().st_size

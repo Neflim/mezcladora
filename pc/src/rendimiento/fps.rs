@@ -1,6 +1,6 @@
 //! Los FPS del juego, contando los cuadros que presenta (eventos «Present» de DXGI, como
 //! hace PresentMon). Usa el rastreo de eventos de Windows (ETW), que pide ser administrador
-//! o estar en el grupo «Usuarios del registro de rendimiento» (habilitar-fps.cmd).
+//! o estar en el grupo «Usuarios del registro de rendimiento» (menú de la bandeja).
 
 use std::collections::HashMap;
 use std::sync::Mutex;

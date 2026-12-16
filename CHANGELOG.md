@@ -2,6 +2,21 @@
 
 Qué cambió en cada versión de la Mezcladora. Lo más nuevo va arriba.
 
+## 0.5.1 (15/12/2026)
+
+Todo integrado dentro de `mezcladora.exe`: chau scripts `.cmd` y `.ps1`.
+
+- **Permiso de FPS nativo en Windows (`pc/src/permisos.rs`)**:
+  - Nueva opción **«Habilitar medición de FPS…»** directo en el menú del ícono de la bandeja (muestra tilde cuando ya está activo).
+  - Eleva solo `mezcladora.exe --habilitar-fps <SID>` mediante UAC y agrega el usuario al grupo local `S-1-5-32-559` usando `NetLocalGroupAddMembers` de Windows, sin PowerShell ni ventanas negras.
+  - Si abrís `mezcladora.exe` directamente «Como administrador», también otorga el permiso automáticamente en segundo plano.
+- **Asistente gráfico nativo de Discord (`pc/src/discord_ui.rs`)**:
+  - Nueva opción **«Conectar con Discord…»** en el menú de la bandeja: abre una ventana nativa de Windows con botón al portal, campos para Client ID y Client Secret (oculto), validación en vivo contra Discord por HTTPS, guardado atómico y opción para desconectar.
+  - Reconecta Discord al instante tras guardar sin reiniciar la app.
+- **Distribución más limpia**:
+  - Se eliminó la carpeta `herramientas/` (`habilitar-fps.*` y `conectar-discord.*`); ahora `mezcladora-pc.zip` y los releases traen únicamente `mezcladora.exe` y `mezcladora.apk`.
+  - Se actualizaron los avisos en Android, la página de descarga y el CI de Windows (que ahora prueba `mezcladora.exe --habilitar-fps` directamente).
+
 ## 0.5.0 (15/12/2026)
 
 Soporte para placas AMD e Intel, selector de reproductores multimedia, mosaicos rápidos, Play/Pausa en el widget y modo horizontal en 2 columnas.

@@ -31,26 +31,21 @@ jobs:
       - run: cargo test --locked
       # Pruebas que necesitan internet, como la conexión segura con Discord.
       - run: cargo test --locked -- --ignored
-      # Los scripts de herramientas/: que no tengan errores, y que habilitar-fps.cmd dé el permiso.
-      - name: Probar los scripts de PowerShell
+      - run: cargo build --release --locked
+
+      # Comprueba que el propio .exe (con permisos de admin) suma el usuario al grupo de FPS sin scripts .cmd.
+      - name: Probar --habilitar-fps nativo
         shell: powershell
-        working-directory: ${{ github.workspace }}
         run: |
-          $errores = $null
-          foreach ($script in Get-ChildItem herramientas -Filter *.ps1) {
-            [void][System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$null, [ref]$errores)
-            if ($errores) { $errores; throw "Errores en $($script.Name)" }
-          }
           $yo = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-          powershell -NoProfile -ExecutionPolicy Bypass -File herramientas/habilitar-fps.ps1 -Usuario $yo
-          if ($LASTEXITCODE) { throw 'habilitar-fps.ps1 falló' }
+          .\target\release\mezcladora.exe --habilitar-fps $yo --sin-cartel
+          if ($LASTEXITCODE) { throw 'mezcladora.exe --habilitar-fps falló' }
           if (-not (Get-LocalGroupMember -SID S-1-5-32-559 | Where-Object { $_.SID.Value -eq $yo })) {
-            throw 'habilitar-fps.ps1 no sumó el usuario al grupo'
+            throw 'mezcladora.exe --habilitar-fps no sumó el usuario al grupo'
           }
           # Una segunda vez tiene que andar igual (ya está en el grupo).
-          powershell -NoProfile -ExecutionPolicy Bypass -File herramientas/habilitar-fps.ps1 -Usuario $yo
-          if ($LASTEXITCODE) { throw 'habilitar-fps.ps1 falló la segunda vez' }
-      - run: cargo build --release --locked
+          .\target\release\mezcladora.exe --habilitar-fps $yo --sin-cartel
+          if ($LASTEXITCODE) { throw 'mezcladora.exe --habilitar-fps falló la segunda vez' }
 
       - name: Preparar el .exe
         shell: pwsh
@@ -188,7 +183,7 @@ jobs:
               echo "El APK está firmado con una clave temporal: para pasar a otra versión hay que desinstalar la app antes (y volver a emparejar)."
             fi
           } > notas.md
-          archivos=(archivos/mezcladora.exe archivos/mezcladora.apk herramientas/habilitar-fps.cmd herramientas/habilitar-fps.ps1 herramientas/conectar-discord.cmd herramientas/conectar-discord.ps1)
+          archivos=(archivos/mezcladora.exe archivos/mezcladora.apk)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${archivos[@]}" --clobber
           else

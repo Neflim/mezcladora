@@ -31,7 +31,7 @@ pub struct Persona {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Situacion {
-    /// Falta `discord.json` (no se corrió conectar-discord.cmd).
+    /// Falta `discord.json` (todavía no se conectó Discord en la PC).
     #[default]
     SinConfigurar,
     /// Discord de escritorio no está abierto.

@@ -15,6 +15,10 @@ mod bandeja;
 #[cfg(any(windows, chequeo_windows))]
 mod config;
 #[cfg(any(windows, chequeo_windows))]
+mod discord_ui;
+#[cfg(any(windows, chequeo_windows))]
+mod permisos;
+#[cfg(any(windows, chequeo_windows))]
 mod sistema;
 
 use std::collections::HashMap;
@@ -37,10 +41,18 @@ fn main() {
 
 fn arrancar() -> anyhow::Result<()> {
     #[cfg(any(windows, chequeo_windows))]
+    if let Some(codigo) = permisos::manejar_linea_de_comandos() {
+        std::process::exit(codigo);
+    }
+
+    #[cfg(any(windows, chequeo_windows))]
     if !sistema::instancia_unica() {
         sistema::mensaje("La Mezcladora ya está abierta: buscá su ícono al lado del reloj.");
         return Ok(());
     }
+
+    #[cfg(any(windows, chequeo_windows))]
+    permisos::asegurar_si_es_admin();
 
     let carpeta = dirs::data_dir()
         .context("No se encontró la carpeta de datos")?
@@ -129,7 +141,7 @@ fn arrancar() -> anyhow::Result<()> {
         comandos: comandos_tx,
         discord: discord_rx,
         hablando: hablando_rx,
-        comandos_discord: comandos_discord_tx,
+        comandos_discord: comandos_discord_tx.clone(),
         medios: medios_rx,
         comandos_medios: comandos_medios_tx,
         rendimiento: rendimiento_rx,
@@ -162,6 +174,7 @@ fn arrancar() -> anyhow::Result<()> {
         bandeja::correr(bandeja::Datos {
             emparejados,
             revocar: revocar_tx,
+            comandos_discord: comandos_discord_tx,
             carpeta,
         });
         // «Salir» en la bandeja: se corta todo sin esperar a nadie.
@@ -171,7 +184,7 @@ fn arrancar() -> anyhow::Result<()> {
     #[cfg(not(any(windows, chequeo_windows)))]
     {
         let ip = anuncio::ip_local().map_or_else(|| "sin red".to_string(), |ip| ip.to_string());
-        let _ = emparejados;
+        let _ = (emparejados, comandos_discord_tx);
         let _revocar = revocar_tx;
         println!(
             "Mezcladora escuchando en {ip}:{PUERTO} ({pc}). Datos en {}",

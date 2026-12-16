@@ -298,8 +298,8 @@ private fun TarjetaFps(r: Rendimiento) {
             Titulo("FPS")
             when (r.fpsEstado) {
                 "sin_permiso" -> Nota(
-                    "Falta un permiso de Windows para medir los FPS. En la PC, ejecutá habilitar-fps.cmd " +
-                        "(viene junto con la Mezcladora) y cerrá sesión una vez.",
+                    "Falta un permiso de Windows para medir los FPS. En la PC, tocá el ícono de la Mezcladora " +
+                        "al lado del reloj, elegí «Habilitar medición de FPS…» y cerrá sesión una vez.",
                     color = Ambar,
                 )
                 "no_disponible" -> Nota("Windows no deja medir los FPS en esta PC.")

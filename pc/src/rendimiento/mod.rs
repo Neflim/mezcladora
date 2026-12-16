@@ -77,7 +77,7 @@ pub enum EstadoFps {
     #[default]
     Preparando,
     Midiendo,
-    /// Falta el permiso de Windows (habilitar-fps.cmd).
+    /// Falta el permiso de Windows (se otorga desde el menú de la bandeja).
     SinPermiso,
     NoDisponible,
 }

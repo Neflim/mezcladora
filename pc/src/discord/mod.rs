@@ -4,7 +4,7 @@
 //! propio: se conecta cuando Discord está abierto, pide permiso la primera vez y
 //! publica el estado del canal para los celus.
 
-mod cuenta;
+pub(crate) mod cuenta;
 pub mod sesion;
 mod tubo;
 
@@ -198,7 +198,7 @@ fn sesion(
                 tubo::CIERRE => {
                     let motivo = mensaje["message"].as_str().unwrap_or("sin detalle");
                     return Fin::Error(format!(
-                        "Discord cortó la conexión ({motivo}). Revisá el Client ID con conectar-discord.cmd."
+                        "Discord cortó la conexión ({motivo}). Revisá el Client ID desde el ícono de la Mezcladora («Conectar con Discord»)."
                     ));
                 }
                 _ => {}

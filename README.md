@@ -17,20 +17,20 @@
 - Arriba está el volumen general. Con la app abierta, **los botones de volumen del celu**
   manejan el de la PC.
 - **Discord:** ves a cada persona del canal de voz en el que estás, con su volumen (0 a 200%),
-  su botón de silencio y una marca cuando habla. Cambia solo lo que escuchás vos.
-- **Lo que está sonando:** la canción o el video (Spotify, YouTube, el reproductor que sea), con
-  su tapa y los botones de anterior, pausa y siguiente.
-- **Micrófono:** su volumen, una barrita cuando hablás y un botón para apagarlo.
-- **Auriculares o parlantes:** debajo del volumen general elegís por dónde sale el sonido.
+  su botón de silencio y una marca cuando habla, además de botones para silenciarte o ensordecerte vos mismo.
+- **Lo que está sonando:** la canción o el video (Spotify, YouTube, YouTube Music…), con tapa,
+  barra de progreso, controles y selector si hay varios reproductores abiertos.
+- **Micrófono y dispositivos:** volumen del micrófono, medidor al hablar, botón de silencio y chips
+  para cambiar tanto salidas (parlantes/auriculares) como micrófonos de entrada.
 - **Escenas:** guardás cómo está todo («Modo juego», «Llamada») y lo volvés a poner de un toque.
-  Guardan el volumen y el silencio de cada app, del general y del micrófono, y la salida elegida.
+  Guardan el volumen y el silencio de cada app, del general y del micrófono, y la salida/entrada elegida.
   Las apps que no estén abiertas se saltean.
-- **Rendimiento:** los FPS del juego que está adelante, la placa de video NVIDIA (uso,
-  temperatura, memoria, consumo y ventilador), el uso de CPU y la RAM.
-- **Ordenar la lista:** con el lápiz de arriba marcás apps favoritas (van primero) y ocultás las
-  que no te interesan.
-- **Widget** para la pantalla de inicio: bajar, subir y silenciar la PC, y apagar el micrófono,
-  sin abrir la app.
+- **Rendimiento:** los FPS del juego que está adelante, la placa de video (NVIDIA, AMD o Intel),
+  CPU, RAM y los programas que más consumen en ese momento.
+- **Ordenar la lista y modo escritorio:** marcás apps favoritas, ocultás las que no te interesan,
+  podés dejar la pantalla encendida y en horizontal/tablet se ordena en 2 columnas.
+- **Widget y barra rápida:** volumen, silencio, micrófono y play/pausa desde el escritorio de
+  Android, más mosaicos rápidos (*Silenciar PC* y *Micrófono PC*) en los ajustes rápidos.
 
 Hay dos partes: un programa para la PC (Windows) y una app para el celu (Android).
 
@@ -64,10 +64,10 @@ Listo: las próximas veces entra directo.
 
 ## Discord
 
-Para ver a cada persona del canal de voz hace falta, una sola vez:
+Para ver a cada persona del canal de voz hace falta configurarlo una sola vez:
 
-1. Bajar la carpeta [`herramientas`](herramientas) y abrir **`conectar-discord.cmd`** con doble clic.
-   Te guía para crear una «aplicación» de Discord (gratis, en el portal de desarrolladores) y guarda
+1. Tocá el ícono de la Mezcladora al lado del reloj en la PC y elegí **Conectar con Discord…**.
+   Se abre un asistente nativo que te guía para crear una «aplicación» de Discord (gratis) y guarda
    su ID y su clave **solo en tu PC**, en `%APPDATA%\mezcladora\discord.json`.
 2. Tener abierto **Discord de escritorio** (el del navegador no sirve).
 3. La primera vez, aceptar en Discord el cartel que pide permiso para la Mezcladora.
@@ -84,18 +84,18 @@ Después, en el celu aparece la tarjeta **Discord · cada persona**.
 ## FPS de los juegos
 
 Windows solo deja medir los FPS a los usuarios del grupo **Usuarios del registro de rendimiento**.
-Se hace una sola vez por PC:
+Se hace una sola vez por PC, directamente desde la Mezcladora (sin scripts `.cmd`):
 
-1. Abrí **`habilitar-fps.cmd`** (viene en el .zip, al lado de `mezcladora.exe`, y también está en
-   [`herramientas`](herramientas)).
+1. Tocá el ícono de la Mezcladora al lado del reloj y elegí **Habilitar medición de FPS…**
+   (o abrí `mezcladora.exe` una vez como administrador).
 2. Aceptá el cartel de administrador de Windows.
 3. Cerrá sesión en Windows (o reiniciá) una vez.
 
 Mientras tanto, la pantalla de rendimiento avisa que falta el permiso. Los FPS son los de la
 ventana que está adelante, contando los cuadros que dibuja (DirectX).
 
-Los datos de la placa de video salen del driver de NVIDIA (NVML, el mismo que usa la app de
-NVIDIA): no hace falta instalar nada más. Con otras placas se ven CPU, RAM y FPS.
+Los datos de la placa de video funcionan con **NVIDIA** (NVML: uso, temperatura, VRAM, potencia y
+ventilador), **AMD** (DXGI + PDH + temperatura ADL2 si el driver la expone) e **Intel** (DXGI + PDH).
 
 ## El widget
 
@@ -107,9 +107,11 @@ lo dice en el widget. Tocando el nombre se abre la app.
 
 Tocándolo aparece un menú con:
 
-- la IP de la PC;
+- la IP actual de la PC;
 - **Iniciar con Windows** (viene activado);
-- **Olvidar los celus emparejados**, para que tengan que volver a poner el código;
+- **Habilitar medición de FPS…** (muestra tilde cuando ya está habilitado);
+- **Conectar con Discord…** (abre la ventana de configuración o desconexión);
+- **Olvidar los celus emparejados**, para desconectarlos y pedir código de nuevo;
 - **Salir**.
 
 Los ajustes y los celus emparejados están en `%APPDATA%\mezcladora`.
@@ -164,8 +166,8 @@ Cloudflare Pages.
 | `pc/src/discord/` | La conexión con Discord de escritorio (RPC por la tubería local `discord-ipc`) |
 | `pc/pruebas/discord_falso.py` | Un Discord de mentira para las pruebas |
 | `pc/src/medios/` | Lo que está sonando y sus controles (los controles multimedia de Windows) |
-| `pc/src/rendimiento/` | CPU, RAM, la placa NVIDIA (NVML) y los FPS (eventos de DirectX por ETW) |
-| `herramientas/` | `conectar-discord.cmd`, para configurar Discord, y `habilitar-fps.cmd`, el permiso para los FPS |
+| `pc/src/rendimiento/` | CPU, RAM, top procesos (`NtQuerySystemInformation`), GPU (NVML / DXGI+PDH+ADL) y FPS (ETW) |
+| `pc/src/permisos.rs` y `discord_ui.rs` | Permiso nativo de FPS (UAC + `NetLocalGroupAddMembers`) y asistente gráfico de Discord en la bandeja |
 | `android/` | La app del celu, en Kotlin con Jetpack Compose |
 | `android/pruebas/emulador.py` | Prueba la app en un emulador contra el programa de la PC |
 

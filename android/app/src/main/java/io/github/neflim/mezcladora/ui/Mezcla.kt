@@ -147,7 +147,7 @@ private fun LazyListScope.panelControles(vm: MezcladoraViewModel, estado: Estado
         }
     }
     item(key = "escenas") { TarjetaEscenas(vm) }
-    // Discord aparece solo si se configuró en la PC (conectar-discord.cmd).
+    // Discord aparece solo si se configuró en la PC desde el menú de la bandeja.
     vm.discord?.takeIf { it.situacion != "sin_configurar" }?.let { d ->
         item(key = "discord") { TarjetaDiscord(vm, d) }
     }
