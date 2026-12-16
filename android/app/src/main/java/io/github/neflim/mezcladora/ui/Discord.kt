@@ -205,8 +205,8 @@ private fun BotonVoz(
     alTocar: () -> Unit,
 ) {
     val forma = RoundedCornerShape(12.dp)
-    val fondo = if (activo) Color(0xFF2B1417) else Color(0xFF191919)
-    val borde = if (activo) Rojo else Color(0xFF2C2C2C)
+    val fondo = if (activo) RojoFondo else BotonFondo
+    val borde = if (activo) Rojo else BordeSuave
     val tinta = if (activo) Rojo else Texto
     Row(
         modifier

@@ -10,9 +10,9 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 use windows::Win32::Media::Audio::{
-    AudioSessionStateExpired, DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionManager2,
-    IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, eCapture,
-    eCommunications, eConsole, eMultimedia, eRender,
+    AudioSessionStateActive, AudioSessionStateExpired, DEVICE_STATE_ACTIVE, IAudioSessionControl2,
+    IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
+    eCapture, eCommunications, eConsole, eMultimedia, eRender,
 };
 use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
@@ -96,14 +96,18 @@ struct Dispositivo {
 
 struct SesionViva {
     clave: String,
+    grupo: GUID,
     volumen: ISimpleAudioVolume,
-    medidor: IAudioMeterInformation,
+    medidor: Option<IAudioMeterInformation>,
 }
 
 pub struct Wasapi {
     enumerador: IMMDeviceEnumerator,
     dispositivo: Option<Dispositivo>,
     microfono: Option<Microfono>,
+    /// Gestores de sesiones de otras salidas activas (comunicaciones, auriculares duales,
+    /// salidas virtuales como Sonar/VoiceMeeter o apps enrutadas por Windows).
+    gestores_extra: HashMap<String, IAudioSessionManager2>,
     /// Nombre de cada salida de audio, por id.
     nombres_salida: HashMap<String, String>,
     sesiones: Vec<SesionViva>,
@@ -124,6 +128,7 @@ impl Wasapi {
                 enumerador,
                 dispositivo: None,
                 microfono: None,
+                gestores_extra: HashMap::new(),
                 nombres_salida: HashMap::new(),
                 sesiones: Vec::new(),
                 rutas: HashMap::new(),
@@ -261,11 +266,182 @@ impl Wasapi {
             .or_insert_with(|| descripcion(ruta).unwrap_or_else(|| nombre_de_archivo(ruta)))
             .clone()
     }
+
+    fn id_rol(&self, rol: windows::Win32::Media::Audio::ERole) -> Option<String> {
+        let disp = unsafe { self.enumerador.GetDefaultAudioEndpoint(eRender, rol) }.ok()?;
+        unsafe { disp.GetId() }
+            .map(|p| unsafe { tomar_texto(p) })
+            .ok()
+    }
+
+    fn leer_sesiones_de_gestor(
+        &mut self,
+        gestor: &IAudioSessionManager2,
+        mostrar_inactivas: bool,
+        lista: &mut Vec<Sesion>,
+        pids: &mut HashSet<u32>,
+    ) -> bool {
+        let Ok(enumerador) = (unsafe { gestor.GetSessionEnumerator() }) else {
+            return false;
+        };
+        let cantidad = unsafe { enumerador.GetCount() }.unwrap_or(0);
+        for i in 0..cantidad {
+            let Ok(control) = (unsafe { enumerador.GetSession(i) }) else {
+                continue;
+            };
+            let estado = unsafe { control.GetState() }.ok();
+            // Las sesiones vencidas son de apps que ya cerraron su audio.
+            if estado == Some(AudioSessionStateExpired) {
+                continue;
+            }
+            let activa = estado == Some(AudioSessionStateActive);
+            let (Ok(control2), Ok(volumen)) = (
+                control.cast::<IAudioSessionControl2>(),
+                control.cast::<ISimpleAudioVolume>(),
+            ) else {
+                continue;
+            };
+            // El medidor es opcional: nunca descartamos una app controlable si un driver no lo da.
+            let medidor = control.cast::<IAudioMeterInformation>().ok();
+
+            let (clave, nombre) = if unsafe { control2.IsSystemSoundsSession() } == S_OK {
+                (CLAVE_SISTEMA.to_string(), "Sonidos del sistema".to_string())
+            } else {
+                let pid = unsafe { control2.GetProcessId() }.unwrap_or(0);
+                if pid != 0 {
+                    pids.insert(pid);
+                }
+                match self.ruta(pid) {
+                    Some(ruta) => {
+                        let clave = archivo(&ruta).to_lowercase();
+                        let nombre = self.nombre(&ruta);
+                        self.rutas_por_clave.insert(clave.clone(), ruta);
+                        (clave, nombre)
+                    }
+                    None => identificar_sin_proceso(&control2, pid),
+                }
+            };
+
+            let grupo = unsafe { control2.GetGroupingParam() }.unwrap_or_default();
+            let (nivel_volumen, silencio) = unsafe {
+                (
+                    volumen.GetMasterVolume().unwrap_or(1.0),
+                    volumen.GetMute().map(|b| b.as_bool()).unwrap_or(false),
+                )
+            };
+            if mostrar_inactivas || activa {
+                lista.push(Sesion {
+                    clave: clave.clone(),
+                    nombre,
+                    volumen: nivel_volumen,
+                    silencio,
+                    activa,
+                });
+            }
+            self.sesiones.push(SesionViva {
+                clave,
+                grupo,
+                volumen,
+                medidor,
+            });
+        }
+        true
+    }
+
+    fn recargar_sesiones(&mut self) -> Vec<Sesion> {
+        self.sesiones.clear();
+        let mut lista = Vec::new();
+        let mut pids = HashSet::new();
+        let mut principal_id = None;
+
+        if let Some(d) = self.dispositivo.clone() {
+            principal_id = Some(d.id.clone());
+            if !self.leer_sesiones_de_gestor(&d.sesiones, true, &mut lista, &mut pids) {
+                self.dispositivo = None;
+            }
+        }
+
+        // También recorremos el resto de salidas activas: cubre auriculares con canal Chat
+        // (`eCommunications`), apps enrutadas a otra salida en Windows 11 y mezcladores virtuales
+        // (Sonar, VoiceMeeter, etc.).
+        let id_comm = self.id_rol(eCommunications);
+        let id_console = self.id_rol(eConsole);
+        let mut activas = HashSet::new();
+        if let Ok(coleccion) =
+            (unsafe { self.enumerador.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) })
+        {
+            let cantidad = unsafe { coleccion.GetCount() }.unwrap_or(0);
+            for i in 0..cantidad {
+                let Ok(disp) = (unsafe { coleccion.Item(i) }) else {
+                    continue;
+                };
+                let Ok(id) = (unsafe { disp.GetId() }).map(|p| unsafe { tomar_texto(p) }) else {
+                    continue;
+                };
+                if principal_id.as_deref() == Some(id.as_str()) {
+                    continue;
+                }
+                activas.insert(id.clone());
+                let gestor = if let Some(g) = self.gestores_extra.get(&id).cloned() {
+                    g
+                } else if let Ok(g) = unsafe { disp.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) } {
+                    self.gestores_extra.insert(id.clone(), g.clone());
+                    g
+                } else {
+                    continue;
+                };
+                let es_rol_defecto =
+                    id_comm.as_deref() == Some(id.as_str()) || id_console.as_deref() == Some(id.as_str());
+                if !self.leer_sesiones_de_gestor(&gestor, es_rol_defecto, &mut lista, &mut pids) {
+                    self.gestores_extra.remove(&id);
+                }
+            }
+        }
+        self.gestores_extra.retain(|id, _| activas.contains(id));
+        // Los procesos que ya no están se olvidan (Windows puede reusar sus números).
+        self.rutas.retain(|pid, _| pids.contains(pid));
+        lista
+    }
+
+    fn aplicar_a_sesiones(&self, id: &str, cambio: &Cambio, evento: &GUID) -> (usize, bool) {
+        let nulo = GUID::default();
+        let grupos: Vec<GUID> = if id == CLAVE_SISTEMA {
+            Vec::new()
+        } else {
+            self.sesiones
+                .iter()
+                .filter(|s| s.clave == id && s.grupo != nulo)
+                .map(|s| s.grupo)
+                .collect()
+        };
+        let mut aplicadas = 0usize;
+        let mut hubo_error = false;
+        for s in &self.sesiones {
+            let coincide = s.clave == id
+                || (id != CLAVE_SISTEMA
+                    && s.clave != CLAVE_SISTEMA
+                    && s.grupo != nulo
+                    && grupos.contains(&s.grupo));
+            if !coincide {
+                continue;
+            }
+            aplicadas += 1;
+            let res = unsafe {
+                match *cambio {
+                    Cambio::Volumen(v) => s.volumen.SetMasterVolume(v, evento),
+                    Cambio::Silencio(silencio) => s.volumen.SetMute(silencio, evento),
+                }
+            };
+            if res.is_err() {
+                hubo_error = true;
+            }
+        }
+        (aplicadas, hubo_error)
+    }
 }
 
 impl Backend for Wasapi {
     fn leer(&mut self) -> Lectura {
-        self.sesiones.clear();
         let microfono = self.refrescar_microfono().map(|m| unsafe {
             Control {
                 volumen: m.volumen.GetMasterVolumeLevelScalar().unwrap_or(0.0),
@@ -274,6 +450,7 @@ impl Backend for Wasapi {
         });
         let entradas = self.entradas();
         let Some(d) = self.refrescar_dispositivo() else {
+            self.sesiones.clear();
             return Lectura {
                 microfono,
                 entradas,
@@ -287,71 +464,7 @@ impl Backend for Wasapi {
             }
         };
         let salidas = self.salidas();
-
-        let mut lista = Vec::new();
-        let Ok(enumerador) = (unsafe { d.sesiones.GetSessionEnumerator() }) else {
-            return Lectura {
-                general: Some(general),
-                microfono,
-                salidas,
-                entradas,
-                sesiones: lista,
-            };
-        };
-        let cantidad = unsafe { enumerador.GetCount() }.unwrap_or(0);
-        let mut pids = HashSet::new();
-        for i in 0..cantidad {
-            let Ok(control) = (unsafe { enumerador.GetSession(i) }) else {
-                continue;
-            };
-            // Las sesiones vencidas son de apps que ya cerraron su audio.
-            if unsafe { control.GetState() }.is_ok_and(|e| e == AudioSessionStateExpired) {
-                continue;
-            }
-            let (Ok(control2), Ok(volumen), Ok(medidor)) = (
-                control.cast::<IAudioSessionControl2>(),
-                control.cast::<ISimpleAudioVolume>(),
-                control.cast::<IAudioMeterInformation>(),
-            ) else {
-                continue;
-            };
-
-            let (clave, nombre) = if unsafe { control2.IsSystemSoundsSession() } == S_OK {
-                (CLAVE_SISTEMA.to_string(), "Sonidos del sistema".to_string())
-            } else {
-                let pid = unsafe { control2.GetProcessId() }.unwrap_or(0);
-                pids.insert(pid);
-                match self.ruta(pid) {
-                    Some(ruta) => {
-                        let clave = archivo(&ruta).to_lowercase();
-                        let nombre = self.nombre(&ruta);
-                        self.rutas_por_clave.insert(clave.clone(), ruta);
-                        (clave, nombre)
-                    }
-                    None => (format!("pid-{pid}"), format!("Proceso {pid}")),
-                }
-            };
-
-            let (nivel_volumen, silencio) = unsafe {
-                (
-                    volumen.GetMasterVolume().unwrap_or(1.0),
-                    volumen.GetMute().map(|b| b.as_bool()).unwrap_or(false),
-                )
-            };
-            lista.push(Sesion {
-                clave: clave.clone(),
-                nombre,
-                volumen: nivel_volumen,
-                silencio,
-            });
-            self.sesiones.push(SesionViva {
-                clave,
-                volumen,
-                medidor,
-            });
-        }
-        // Los procesos que ya no están se olvidan (Windows puede reusar sus números).
-        self.rutas.retain(|pid, _| pids.contains(pid));
+        let lista = self.recargar_sesiones();
         Lectura {
             general: Some(general),
             microfono,
@@ -376,10 +489,12 @@ impl Backend for Wasapi {
             .sesiones
             .iter()
             .map(|s| {
-                (
-                    s.clave.clone(),
-                    unsafe { s.medidor.GetPeakValue() }.unwrap_or(0.0),
-                )
+                let pico = s
+                    .medidor
+                    .as_ref()
+                    .and_then(|m| unsafe { m.GetPeakValue() }.ok())
+                    .unwrap_or(0.0);
+                (s.clave.clone(), pico)
             })
             .collect();
         NivelesCrudos {
@@ -390,30 +505,46 @@ impl Backend for Wasapi {
     }
 
     fn cambiar(&mut self, id: &str, cambio: &Cambio) {
-        let nada = std::ptr::null();
-        let extremo = match id {
-            ID_GENERAL => Some(self.dispositivo.as_ref().map(|d| &d.volumen)),
-            ID_MICROFONO => Some(self.microfono.as_ref().map(|m| &m.volumen)),
-            _ => None,
-        };
-        if let Some(extremo) = extremo {
-            if let Some(volumen) = extremo {
-                let _ = unsafe {
-                    match *cambio {
-                        Cambio::Volumen(v) => volumen.SetMasterVolumeLevelScalar(v, nada),
-                        Cambio::Silencio(s) => volumen.SetMute(s, nada),
-                    }
-                };
+        // Pasamos un puntero válido a `GUID_NULL` (en vez de `NULL`) para compatibilidad
+        // con drivers/APO de terceros que desreferencian `pguidEventContext`.
+        let evento = GUID::default();
+        if id == ID_GENERAL {
+            let fallo = self
+                .dispositivo
+                .as_ref()
+                .map(|d| aplicar_extremo(&d.volumen, cambio, &evento))
+                .unwrap_or(true);
+            if fallo {
+                self.dispositivo = None;
+                if let Some(d) = self.refrescar_dispositivo() {
+                    let _ = aplicar_extremo(&d.volumen, cambio, &evento);
+                }
             }
             return;
         }
-        for s in self.sesiones.iter().filter(|s| s.clave == id) {
-            let _ = unsafe {
-                match *cambio {
-                    Cambio::Volumen(v) => s.volumen.SetMasterVolume(v, nada),
-                    Cambio::Silencio(silencio) => s.volumen.SetMute(silencio, nada),
+        if id == ID_MICROFONO {
+            let fallo = self
+                .microfono
+                .as_ref()
+                .map(|m| aplicar_extremo(&m.volumen, cambio, &evento))
+                .unwrap_or(true);
+            if fallo {
+                self.microfono = None;
+                if let Some(m) = self.refrescar_microfono() {
+                    let _ = aplicar_extremo(&m.volumen, cambio, &evento);
                 }
-            };
+            }
+            return;
+        }
+        let (aplicadas, hubo_error) = self.aplicar_a_sesiones(id, cambio, &evento);
+        if aplicadas == 0 || hubo_error {
+            if hubo_error {
+                self.dispositivo = None;
+                self.gestores_extra.clear();
+                let _ = self.refrescar_dispositivo();
+            }
+            let _ = self.recargar_sesiones();
+            let _ = self.aplicar_a_sesiones(id, cambio, &evento);
         }
     }
 
@@ -439,6 +570,54 @@ impl Backend for Wasapi {
         let ruta = self.rutas_por_clave.get(clave)?;
         unsafe { icono_png(ruta) }
     }
+}
+
+/// Devuelve `true` si la llamada a WASAPI falló (por ejemplo, dispositivo desconectado).
+fn aplicar_extremo(volumen: &IAudioEndpointVolume, cambio: &Cambio, evento: &GUID) -> bool {
+    unsafe {
+        match *cambio {
+            Cambio::Volumen(v) => volumen.SetMasterVolumeLevelScalar(v, evento),
+            Cambio::Silencio(s) => volumen.SetMute(s, evento),
+        }
+    }
+    .is_err()
+}
+
+/// Cuando `OpenProcess` falla (app como Administrador, juego con anti-cheat o app de la Store),
+/// saca la clave y el nombre desde el identificador de sesión de WASAPI.
+fn identificar_sin_proceso(control2: &IAudioSessionControl2, pid: u32) -> (String, String) {
+    let visible = nombre_mostrable(control2);
+    if let Ok(p) = unsafe { control2.GetSessionIdentifier() } {
+        let ident = unsafe { tomar_texto(p) };
+        if let Some(exe) = archivo_de_identificador(&ident) {
+            let clave = exe.to_lowercase();
+            let nombre = visible.unwrap_or_else(|| nombre_de_archivo(exe));
+            return (clave, nombre);
+        }
+    }
+    let nombre = visible.unwrap_or_else(|| format!("Proceso {pid}"));
+    (format!("pid-{pid}"), nombre)
+}
+
+fn nombre_mostrable(control2: &IAudioSessionControl2) -> Option<String> {
+    let p = unsafe { control2.GetDisplayName() }.ok()?;
+    let texto = unsafe { tomar_texto(p) };
+    let limpio = texto.trim();
+    if limpio.is_empty() || limpio.starts_with('@') {
+        None
+    } else {
+        Some(limpio.chars().take(40).collect())
+    }
+}
+
+/// Extrae `chrome.exe` de un SessionIdentifier de WASAPI como
+/// `{0.0.0.00000000}.{guid}|\Device\HarddiskVolume3\...\chrome.exe%b{00000000-...}`.
+fn archivo_de_identificador(identificador: &str) -> Option<&str> {
+    let despues_barra = identificador.split('|').nth(1)?;
+    let ruta = despues_barra.split("%b").next()?;
+    let exe = archivo(ruta).trim();
+    let es_exe = exe.len() > 4 && exe[exe.len() - 4..].eq_ignore_ascii_case(".exe");
+    es_exe.then_some(exe)
 }
 
 /// Cambia el dispositivo predeterminado de Windows (sirve tanto para salidas como para micrófonos).
@@ -683,5 +862,21 @@ mod pruebas {
         );
         assert_eq!(nombre_de_archivo(r"C:\x\spotify.exe"), "Spotify");
         assert_eq!(nombre_de_archivo(r"C:\x\VLC.EXE"), "VLC");
+    }
+
+    #[test]
+    fn extrae_ejecutable_del_identificador_wasapi() {
+        assert_eq!(
+            archivo_de_identificador(
+                r"{0.0.0.00000000}.{11111111-2222-3333-4444-555555555555}|\Device\HarddiskVolume3\Program Files\Google\Chrome\Application\chrome.exe%b{00000000-0000-0000-0000-000000000000}"
+            ),
+            Some("chrome.exe")
+        );
+        assert_eq!(
+            archivo_de_identificador(
+                r"{0.0.0.00000000}.{1111}|#%b{A9EF3FD9-4240-455E-A4D5-F2B3301887B2}"
+            ),
+            None
+        );
     }
 }

@@ -22,6 +22,7 @@ impl Fuente for Prueba {
         let onda = |velocidad: f32| (t * velocidad).sin() * 0.5 + 0.5;
         Rendimiento {
             cpu: (20.0 + onda(0.7) * 40.0).round(),
+            cpu_nombre: Some("AMD Ryzen 5 5600X (de prueba)".into()),
             ram_usada: 9_800,
             ram_total: 16_000,
             gpu: Some(Gpu {

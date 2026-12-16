@@ -25,6 +25,8 @@ use tokio::sync::watch;
 pub struct Rendimiento {
     /// Uso de la CPU, de 0 a 100.
     pub cpu: f32,
+    /// Modelo del procesador («AMD Ryzen 5 5600X», «Intel Core i5-12400F»).
+    pub cpu_nombre: Option<String>,
     /// En MB.
     pub ram_usada: u64,
     pub ram_total: u64,
@@ -154,6 +156,19 @@ pub fn uso_cpu(antes: (u64, u64, u64), ahora: (u64, u64, u64)) -> f32 {
     (((total - ocioso) / total * 100.0).clamp(0.0, 100.0) * 10.0).round() as f32 / 10.0
 }
 
+/// Limpia marcas y espacios sobrantes del nombre de la CPU que reporta Windows/CPUID.
+#[cfg_attr(not(any(windows, chequeo_windows)), allow(dead_code))]
+pub fn limpiar_nombre_cpu(crudo: &str) -> Option<String> {
+    let sin_marcas = crudo
+        .replace("(R)", "")
+        .replace("(r)", "")
+        .replace("(TM)", "")
+        .replace("(tm)", "")
+        .replace("(C)", "");
+    let limpio = sin_marcas.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!limpio.is_empty()).then_some(limpio)
+}
+
 /// Se queda con la unión del top por CPU y el top por RAM para no mandar cientos de procesos.
 #[cfg_attr(not(any(windows, chequeo_windows)), allow(dead_code))]
 pub fn seleccionar_top(lista: Vec<Proceso>, por_metrica: usize) -> Vec<Proceso> {
@@ -217,8 +232,22 @@ mod pruebas {
         let json = serde_json::to_value(&r).unwrap();
         assert_eq!(json["fps_estado"], "sin_permiso");
         assert_eq!(json["fps"]["valor"], 144.0);
+        assert!(json["cpu_nombre"].is_null());
         assert!(json["gpu"].is_null());
         assert_eq!(json["procesos"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn limpia_nombre_de_cpu() {
+        assert_eq!(
+            limpiar_nombre_cpu("12th Gen Intel(R) Core(TM) i5-12400F   "),
+            Some("12th Gen Intel Core i5-12400F".into())
+        );
+        assert_eq!(
+            limpiar_nombre_cpu("AMD Ryzen 5 5600X 6-Core Processor             "),
+            Some("AMD Ryzen 5 5600X 6-Core Processor".into())
+        );
+        assert_eq!(limpiar_nombre_cpu("   "), None);
     }
 
     #[test]

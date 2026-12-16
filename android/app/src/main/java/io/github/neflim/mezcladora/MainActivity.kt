@@ -21,6 +21,14 @@ class MainActivity : ComponentActivity() {
         val barras = SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = barras, navigationBarStyle = barras)
         setContent {
+            LaunchedEffect(vm.temaClaro) {
+                val estilo = if (vm.temaClaro) {
+                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.dark(Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = estilo, navigationBarStyle = estilo)
+            }
             LaunchedEffect(vm.pantallaEncendida) {
                 if (vm.pantallaEncendida) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -28,7 +36,7 @@ class MainActivity : ComponentActivity() {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
             }
-            Tema { App(vm) }
+            Tema(claro = vm.temaClaro) { App(vm) }
         }
     }
 

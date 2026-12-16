@@ -21,6 +21,8 @@ class Conexion(
     private val alRecibir: (DeLaPc) -> Unit,
     /** `error` es `null` si la cerró esta app. */
     private val alCerrar: (error: String?) -> Unit,
+    private val alternativos: List<String> = emptyList(),
+    private val alConectarHost: (String) -> Unit = {},
 ) {
     private val salida = LinkedBlockingQueue<Any>()
     private val cerradaPorMi = AtomicBoolean(false)
@@ -45,14 +47,7 @@ class Conexion(
 
     private fun leer() {
         try {
-            val s = Socket()
-            socket = s
-            if (cerradaPorMi.get()) {
-                s.close()
-                return
-            }
-            s.tcpNoDelay = true
-            s.connect(InetSocketAddress(host, puerto), ESPERA_CONECTAR)
+            val s = conectarSocket() ?: return
             s.soTimeout = ESPERA_CONECTAR
             thread(name = "mezcladora-escritura", isDaemon = true) { escribir(s) }
             val lector = s.getInputStream().bufferedReader(Charsets.UTF_8)
@@ -76,6 +71,38 @@ class Conexion(
         } catch (e: IllegalArgumentException) {
             terminar("Esa dirección no es válida")
         }
+    }
+
+    /** Prueba la IP principal y, si falla, las alternativas que haya anunciado la PC. */
+    private fun conectarSocket(): Socket? {
+        val candidatos = (listOf(host) + alternativos).distinct()
+        val espera = if (candidatos.size > 1) ESPERA_ALTERNATIVO else ESPERA_CONECTAR
+        var ultimoError: Exception? = null
+        for (candidato in candidatos) {
+            if (cerradaPorMi.get()) return null
+            val s = Socket()
+            socket = s
+            if (cerradaPorMi.get()) {
+                try {
+                    s.close()
+                } catch (_: IOException) {
+                }
+                return null
+            }
+            try {
+                s.tcpNoDelay = true
+                s.connect(InetSocketAddress(candidato, puerto), espera)
+                alConectarHost(candidato)
+                return s
+            } catch (e: Exception) {
+                ultimoError = e
+                try {
+                    s.close()
+                } catch (_: IOException) {
+                }
+            }
+        }
+        throw ultimoError ?: IOException("No se pudo conectar con la PC")
     }
 
     private fun escribir(s: Socket) {
@@ -117,6 +144,7 @@ class Conexion(
     private companion object {
         val FIN = Any()
         const val ESPERA_CONECTAR = 4000
+        const val ESPERA_ALTERNATIVO = 2500
         const val ESPERA_SILENCIO = 6000
     }
 }

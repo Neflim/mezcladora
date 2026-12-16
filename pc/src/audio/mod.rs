@@ -29,6 +29,8 @@ pub struct Sesion {
     pub nombre: String,
     pub volumen: f32,
     pub silencio: bool,
+    /// `true` si la sesión está reproduciendo audio ahora (`AudioSessionStateActive`).
+    pub activa: bool,
 }
 
 pub enum Cambio {
@@ -84,25 +86,40 @@ pub trait Backend {
     fn icono(&mut self, clave: &str) -> Option<Vec<u8>>;
 }
 
-/// Junta las sesiones de una misma app. El volumen que se muestra es el más alto;
-/// está en silencio solo si todas lo están. Ordena por nombre, con los sonidos
-/// de Windows al final, para que la lista no salte de lugar.
+/// Junta las sesiones de una misma app. Si una app tiene sesiones activas e inactivas,
+/// prioriza las activas para que una sesión vieja en otra salida no pise el volumen real.
+/// Dentro del mismo grupo, el volumen que se muestra es el más alto y está en silencio solo
+/// si todas lo están. Ordena por nombre, con los sonidos de Windows al final.
 pub fn agrupar(sesiones: &[Sesion]) -> Vec<App> {
-    let mut apps: Vec<App> = Vec::new();
+    struct Acumulado {
+        app: App,
+        tiene_activa: bool,
+    }
+    let mut acumulados: Vec<Acumulado> = Vec::new();
     for s in sesiones {
-        match apps.iter_mut().find(|a| a.id == s.clave) {
-            Some(a) => {
-                a.volumen = a.volumen.max(s.volumen);
-                a.silencio &= s.silencio;
+        match acumulados.iter_mut().find(|a| a.app.id == s.clave) {
+            Some(ac) => {
+                if s.activa && !ac.tiene_activa {
+                    ac.app.volumen = s.volumen;
+                    ac.app.silencio = s.silencio;
+                    ac.tiene_activa = true;
+                } else if s.activa == ac.tiene_activa {
+                    ac.app.volumen = ac.app.volumen.max(s.volumen);
+                    ac.app.silencio &= s.silencio;
+                }
             }
-            None => apps.push(App {
-                id: s.clave.clone(),
-                nombre: s.nombre.clone(),
-                volumen: s.volumen,
-                silencio: s.silencio,
+            None => acumulados.push(Acumulado {
+                app: App {
+                    id: s.clave.clone(),
+                    nombre: s.nombre.clone(),
+                    volumen: s.volumen,
+                    silencio: s.silencio,
+                },
+                tiene_activa: s.activa,
             }),
         }
     }
+    let mut apps: Vec<App> = acumulados.into_iter().map(|a| a.app).collect();
     for a in &mut apps {
         a.volumen = redondear(a.volumen);
     }
@@ -291,7 +308,29 @@ mod pruebas {
             nombre: nombre.into(),
             volumen,
             silencio,
+            activa: true,
         }
+    }
+
+    #[test]
+    fn prioriza_sesion_activa_sobre_inactiva_en_otra_salida() {
+        let apps = agrupar(&[
+            Sesion {
+                clave: "chrome.exe".into(),
+                nombre: "Google Chrome".into(),
+                volumen: 1.0,
+                silencio: false,
+                activa: false,
+            },
+            Sesion {
+                clave: "chrome.exe".into(),
+                nombre: "Google Chrome".into(),
+                volumen: 0.3,
+                silencio: false,
+                activa: true,
+            },
+        ]);
+        assert_eq!(apps[0].volumen, 0.3);
     }
 
     #[test]

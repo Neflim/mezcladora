@@ -74,6 +74,7 @@ data class Rendimiento(
     val fps: Fps?,
     val fpsEstado: String,
     val procesos: List<Proceso> = emptyList(),
+    val cpuNombre: String? = null,
 )
 
 /** Una persona del canal de voz de Discord. `volumen` va de 0 a 200, como en Discord. */
@@ -250,6 +251,7 @@ fun leerMensaje(linea: String): DeLaPc? = try {
                     fps,
                     j.optString("fps_estado", "preparando"),
                     procesos,
+                    j.textoONulo("cpu_nombre"),
                 ),
             )
         }

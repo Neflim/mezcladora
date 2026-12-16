@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,6 +38,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,6 +60,7 @@ private fun memoriaCorta(mb: Long): String = if (mb >= 1024) gb(mb) else "$mb MB
 private fun cpuCorta(cpu: Float): String =
     if (cpu in 0.05f..9.94f) "%.1f%%".format(Argentina, cpu) else "${cpu.roundToInt()}%"
 
+@Composable
 private fun colorTemperatura(grados: Int): Color = when {
     grados >= 83 -> Rojo
     grados >= 72 -> Ambar
@@ -181,8 +185,20 @@ private fun LazyListScope.tarjetasGraficos(r: Rendimiento) {
 private fun LazyListScope.tarjetasSistema(r: Rendimiento) {
     item(key = "cpu") {
         Tarjeta(Modifier.testTag("cpu")) {
-            Titulo("Procesador")
-            Medida("Uso", "${r.cpu}%", r.cpu / 100f)
+            val nombre = r.cpuNombre
+            if (nombre != null) {
+                Text(
+                    nombre,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Medida("Uso de CPU", "${r.cpu}%", r.cpu / 100f)
+            } else {
+                Titulo("Procesador")
+                Medida("Uso", "${r.cpu}%", r.cpu / 100f)
+            }
         }
     }
     item(key = "ram") {
@@ -197,90 +213,135 @@ private fun LazyListScope.tarjetasSistema(r: Rendimiento) {
     }
 }
 
-/** Los 5 programas que más CPU o RAM están usando en este momento. */
+/** Tabla estilo Administrador de tareas con CPU y RAM en columnas ordenables. */
 @Composable
 private fun TarjetaProcesos(r: Rendimiento) {
     var porRam by remember { mutableStateOf(false) }
     val lista = remember(r.procesos, porRam) {
         if (porRam) {
-            r.procesos.sortedWith(compareByDescending<Proceso> { it.ram }.thenByDescending { it.cpu }).take(5)
+            r.procesos.sortedWith(compareByDescending<Proceso> { it.ram }.thenByDescending { it.cpu }).take(8)
         } else {
-            r.procesos.sortedWith(compareByDescending<Proceso> { it.cpu }.thenByDescending { it.ram }).take(5)
+            r.procesos.sortedWith(compareByDescending<Proceso> { it.cpu }.thenByDescending { it.ram }).take(8)
         }
     }
     val ramTotal = r.ramTotal.coerceAtLeast(1)
+    val formaTabla = RoundedCornerShape(10.dp)
     Tarjeta(Modifier.testTag("procesos")) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Titulo("Qué consume más", Modifier.weight(1f))
-            PastillaMetrica("CPU", elegido = !porRam, etiqueta = "procesos-cpu") { porRam = false }
-            PastillaMetrica("RAM", elegido = porRam, etiqueta = "procesos-ram") { porRam = true }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Titulo("Procesos", Modifier.weight(1f))
+            Nota("Tocá CPU o RAM")
         }
-        lista.forEachIndexed { i, p ->
-            val fraccion = if (porRam) {
-                p.ram.toFloat() / ramTotal
-            } else {
-                p.cpu / 100f
-            }.coerceIn(0f, 1f)
-            val colorBarra = when {
-                !porRam && p.cpu >= 70f -> Rojo
-                !porRam && p.cpu >= 40f -> Ambar
-                porRam && fraccion >= 0.45f -> Ambar
-                else -> Blanco
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(formaTabla)
+                .border(1.dp, Borde, formaTabla),
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(BotonFondo)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Aplicación",
+                    Modifier.weight(1f),
+                    color = Gris,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    if (!porRam) "CPU ↓" else "CPU",
+                    Modifier
+                        .width(66.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { porRam = false }
+                        .testTag("procesos-cpu")
+                        .padding(vertical = 2.dp),
+                    color = if (!porRam) Texto else Gris,
+                    fontSize = 12.sp,
+                    fontWeight = if (!porRam) FontWeight.Bold else FontWeight.Medium,
+                    textAlign = TextAlign.End,
+                )
+                Text(
+                    if (porRam) "RAM ↓" else "RAM",
+                    Modifier
+                        .width(78.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { porRam = true }
+                        .testTag("procesos-ram")
+                        .padding(vertical = 2.dp),
+                    color = if (porRam) Texto else Gris,
+                    fontSize = 12.sp,
+                    fontWeight = if (porRam) FontWeight.Bold else FontWeight.Medium,
+                    textAlign = TextAlign.End,
+                )
             }
-            Column(Modifier.testTag("proceso-$i"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            lista.forEachIndexed { i, p ->
+                HorizontalDivider(thickness = 1.dp, color = Borde)
+                val fraccionRam = (p.ram.toFloat() / ramTotal).coerceIn(0f, 1f)
+                val colorCpu = when {
+                    p.cpu >= 70f -> Rojo
+                    p.cpu >= 40f -> Ambar
+                    !porRam -> Texto
+                    else -> Gris
+                }
+                val fondoCpu = when {
+                    p.cpu >= 70f -> Rojo.copy(alpha = 0.16f)
+                    p.cpu >= 40f -> Ambar.copy(alpha = 0.14f)
+                    else -> Color.Transparent
+                }
+                val colorRam = when {
+                    fraccionRam >= 0.45f -> Ambar
+                    porRam -> Texto
+                    else -> Gris
+                }
+                val fondoRam = if (fraccionRam >= 0.45f) Ambar.copy(alpha = 0.14f) else Color.Transparent
                 Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .testTag("proceso-$i")
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
                         p.nombre,
-                        Modifier.weight(1f),
+                        Modifier.weight(1f).padding(end = 6.dp),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    val principal = if (porRam) memoriaCorta(p.ram) else cpuCorta(p.cpu)
-                    val secundario = if (porRam) cpuCorta(p.cpu) else memoriaCorta(p.ram)
-                    Text(secundario, color = Gris, fontSize = 12.sp)
-                    Text(principal, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        cpuCorta(p.cpu),
+                        Modifier
+                            .width(66.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(fondoCpu)
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        color = colorCpu,
+                        fontSize = 12.sp,
+                        fontWeight = if (!porRam || p.cpu >= 40f) FontWeight.SemiBold else FontWeight.Normal,
+                        textAlign = TextAlign.End,
+                        fontFeatureSettings = "tnum",
+                    )
+                    Text(
+                        memoriaCorta(p.ram),
+                        Modifier
+                            .width(78.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(fondoRam)
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        color = colorRam,
+                        fontSize = 12.sp,
+                        fontWeight = if (porRam || fraccionRam >= 0.45f) FontWeight.SemiBold else FontWeight.Normal,
+                        textAlign = TextAlign.End,
+                        fontFeatureSettings = "tnum",
+                    )
                 }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .drawBehind {
-                            drawRect(Color(0xFF1C1C1C))
-                            if (fraccion > 0f) {
-                                val radio = size.height / 2f
-                                drawRoundRect(
-                                    color = colorBarra,
-                                    size = Size(size.width * fraccion, size.height),
-                                    cornerRadius = CornerRadius(radio, radio),
-                                )
-                            }
-                        },
-                )
             }
         }
-    }
-}
-
-@Composable
-private fun PastillaMetrica(texto: String, elegido: Boolean, etiqueta: String, alTocar: () -> Unit) {
-    val forma = RoundedCornerShape(50)
-    Box(
-        Modifier
-            .clip(forma)
-            .background(if (elegido) Blanco else Color(0xFF191919))
-            .border(1.dp, if (elegido) Blanco else Color(0xFF2C2C2C), forma)
-            .clickable(onClick = alTocar)
-            .testTag(etiqueta)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(texto, color = if (elegido) Negro else Gris, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -342,6 +403,7 @@ private fun TarjetaGpu(gpu: Gpu) {
 @Composable
 private fun Medida(nombre: String, valor: String, fraccion: Float, color: Color = Blanco) {
     val ancho = animateFloatAsState(fraccion.coerceIn(0f, 1f), tween(400), label = nombre)
+    val fondoBarra = BarraFondo
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row {
             Text(nombre, Modifier.weight(1f), color = Gris, fontSize = 13.sp)
@@ -353,7 +415,7 @@ private fun Medida(nombre: String, valor: String, fraccion: Float, color: Color 
                 .height(6.dp)
                 .clip(CircleShape)
                 .drawBehind {
-                    drawRect(Color(0xFF1C1C1C))
+                    drawRect(fondoBarra)
                     val f = ancho.value
                     if (f > 0f) {
                         val radio = size.height / 2f

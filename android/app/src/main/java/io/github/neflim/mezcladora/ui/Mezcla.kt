@@ -212,22 +212,30 @@ private fun Cabecera(vm: MezcladoraViewModel, estado: Estado) {
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(if (vm.reconectando) Ambar else Verde))
-                Nota(if (vm.reconectando) "Reconectando…" else "Conectada")
+                val estadoTexto = if (vm.reconectando) "Reconectando…" else "Conectada"
+                Nota(if (vm.pantallaEncendida) "$estadoTexto · Pantalla fija" else estadoTexto)
             }
         }
+        BotonIcono(
+            if (vm.temaClaro) Iconos.Luna else Iconos.Sol,
+            if (vm.temaClaro) "Cambiar a modo oscuro" else "Cambiar a modo claro",
+            vm::alternarTemaClaro,
+            Modifier.testTag("tema"),
+            color = IconoNeutro,
+        )
         BotonIcono(
             Iconos.PantallaEncendida,
             if (vm.pantallaEncendida) "Permitir apagar la pantalla" else "Mantener la pantalla encendida",
             vm::alternarPantallaEncendida,
             Modifier.testTag("pantalla-encendida"),
-            color = if (vm.pantallaEncendida) Ambar else Color(0xFF9A9A9A),
+            color = if (vm.pantallaEncendida) Ambar else IconoNeutro,
         )
         BotonIcono(
             if (vm.editando) Iconos.Listo else Iconos.Lapiz,
             if (vm.editando) "Terminar de ordenar" else "Ordenar la lista",
             vm::alternarEdicion,
             Modifier.testTag("editar"),
-            color = if (vm.editando) Verde else Color(0xFF9A9A9A),
+            color = if (vm.editando) Verde else IconoNeutro,
         )
         BotonIcono(Iconos.Cambiar, "Cambiar de PC", vm::buscar)
     }
@@ -331,7 +339,7 @@ private fun FilaEdicion(vm: MezcladoraViewModel, app: App, oculta: Boolean) {
                     if (favorita) "Sacar ${app.nombre} de favoritas" else "Poner ${app.nombre} arriba",
                     { vm.alternarFavorita(app.id) },
                     Modifier.testTag("favorita-${app.id}"),
-                    color = if (favorita) Ambar else Color(0xFF5A5A5A),
+                    color = if (favorita) Ambar else IconoApagado,
                 )
             }
             BotonIcono(
@@ -339,7 +347,7 @@ private fun FilaEdicion(vm: MezcladoraViewModel, app: App, oculta: Boolean) {
                 if (oculta) "Mostrar ${app.nombre}" else "Ocultar ${app.nombre}",
                 { vm.alternarOculta(app.id) },
                 Modifier.testTag("ocultar-${app.id}"),
-                color = if (oculta) Texto else Color(0xFF9A9A9A),
+                color = if (oculta) Texto else IconoNeutro,
             )
         }
     }
@@ -394,8 +402,8 @@ private fun Chip(
     Row(
         modifier
             .clip(forma)
-            .background(if (elegido) Blanco else Color(0xFF191919))
-            .border(1.dp, if (elegido) Blanco else Color(0xFF2C2C2C), forma)
+            .background(if (elegido) Blanco else BotonFondo)
+            .border(1.dp, if (elegido) Blanco else BordeSuave, forma)
             .clickable(onClick = alTocar)
             .padding(start = 12.dp, end = if (final == null) 12.dp else 4.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -465,6 +473,8 @@ private fun TarjetaMedios(vm: MezcladoraViewModel, info: InfoMedios) {
         if (duracion != null && duracion > 0) {
             val posicion = (info.posicion ?: 0).coerceIn(0, duracion)
             val progreso = posicion.toFloat() / duracion.toFloat()
+            val colorPista = BarraFondo
+            val colorProgreso = Blanco
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(
                     Modifier
@@ -472,9 +482,9 @@ private fun TarjetaMedios(vm: MezcladoraViewModel, info: InfoMedios) {
                         .height(3.dp)
                         .clip(CircleShape)
                         .drawBehind {
-                            drawRect(Color(0xFF262626))
+                            drawRect(colorPista)
                             if (progreso > 0f) {
-                                drawRect(Blanco, size = Size(size.width * progreso, size.height))
+                                drawRect(colorProgreso, size = Size(size.width * progreso, size.height))
                             }
                         },
                 )
@@ -587,16 +597,18 @@ private fun ListaEscenas(vm: MezcladoraViewModel) {
 @Composable
 private fun Medidor(silencio: Boolean, nivel: () -> Float) {
     val ancho = animateFloatAsState(if (silencio) 0f else nivelVisible(nivel()), tween(90), label = "nivel")
+    val colorFondo = BarraFondo
+    val colorNivel = Verde
     Box(
         Modifier
             .fillMaxWidth()
             .height(4.dp)
             .clip(CircleShape)
             .drawBehind {
-                drawRect(Color(0xFF1C1C1C))
+                drawRect(colorFondo)
                 val fraccion = ancho.value
                 if (fraccion > 0f) {
-                    drawRect(Verde, size = Size(size.width * fraccion, size.height))
+                    drawRect(colorNivel, size = Size(size.width * fraccion, size.height))
                 }
             },
     )

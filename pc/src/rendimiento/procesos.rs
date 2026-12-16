@@ -17,8 +17,8 @@ const SYSTEM_PROCESS_INFORMATION_CLASS: u32 = 5;
 const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004_u32 as i32;
 /// Tope de seguridad para el buffer de `NtQuerySystemInformation` (32 MiB).
 const BUFFER_MAXIMO: usize = 32 * 1024 * 1024;
-/// Cuántos procesos mandar por cada métrica (top 5 CPU ∪ top 5 RAM).
-const POR_METRICA: usize = 5;
+/// Cuántos procesos mandar por cada métrica (top 6 CPU ∪ top 6 RAM).
+const POR_METRICA: usize = 6;
 
 type FnNtQuerySystemInformation =
     unsafe extern "system" fn(u32, *mut c_void, u32, *mut u32) -> i32;

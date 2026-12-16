@@ -44,7 +44,7 @@ fun Tarjeta(modifier: Modifier = Modifier, contenido: @Composable ColumnScope.()
             .fillMaxWidth()
             .clip(forma)
             .background(Panel)
-            .border(1.dp, Color(0xFF222222), forma)
+            .border(1.dp, Borde, forma)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         content = contenido,
@@ -99,15 +99,15 @@ fun Campo(
             Row(
                 Modifier
                     .clip(forma)
-                    .background(Color(0xFF090909))
-                    .border(1.dp, Color(0xFF2C2C2C), forma)
+                    .background(CampoFondo)
+                    .border(1.dp, BordeSuave, forma)
                     .padding(horizontal = 12.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (icono != null) Icon(icono, null, Modifier.size(17.dp), tint = Gris)
                 Box(Modifier.weight(1f)) {
-                    if (valor.isEmpty()) Text(ayuda, color = Color(0xFF666666), fontSize = 16.sp, maxLines = 1)
+                    if (valor.isEmpty()) Text(ayuda, color = Gris, fontSize = 16.sp, maxLines = 1)
                     interior()
                 }
             }
@@ -136,8 +136,8 @@ fun Boton(texto: String, alTocar: () -> Unit, modifier: Modifier = Modifier, col
     Box(
         modifier
             .clip(forma)
-            .background(Color(0xFF191919))
-            .border(1.dp, Color(0xFF2C2C2C), forma)
+            .background(BotonFondo)
+            .border(1.dp, BordeSuave, forma)
             .clickable(onClick = alTocar)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
@@ -152,7 +152,7 @@ fun BotonIcono(
     descripcion: String,
     alTocar: () -> Unit,
     modifier: Modifier = Modifier,
-    color: Color = Color(0xFF9A9A9A),
+    color: Color = IconoNeutro,
 ) {
     Box(
         modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = alTocar),

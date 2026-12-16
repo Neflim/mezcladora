@@ -50,9 +50,18 @@ fun PantallaBuscar(vm: MezcladoraViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "encabezado") {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Mezcladora", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                Nota("Controlá desde acá el volumen de cada app de tu PC.")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Mezcladora", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    Nota("Controlá desde acá el volumen de cada app de tu PC.")
+                }
+                BotonIcono(
+                    if (vm.temaClaro) Iconos.Luna else Iconos.Sol,
+                    if (vm.temaClaro) "Cambiar a modo oscuro" else "Cambiar a modo claro",
+                    vm::alternarTemaClaro,
+                    Modifier.testTag("tema"),
+                    color = IconoNeutro,
+                )
             }
         }
         vm.aviso?.let { texto ->
@@ -186,13 +195,13 @@ fun PantallaCodigo(vm: MezcladoraViewModel) {
                     Modifier
                         .width(220.dp)
                         .clip(forma)
-                        .background(Color(0xFF090909))
-                        .border(1.dp, Color(0xFF2C2C2C), forma)
+                        .background(CampoFondo)
+                        .border(1.dp, BordeSuave, forma)
                         .padding(vertical = 14.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (vm.codigo.isEmpty()) {
-                        Text("· · · ·", color = Color(0xFF555555), fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                        Text("· · · ·", color = IconoApagado, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                     }
                     interior()
                 }

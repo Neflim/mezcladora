@@ -1,5 +1,6 @@
 package io.github.neflim.mezcladora.nucleo
 
+import io.github.neflim.mezcladora.red.elegirDirecciones
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -171,12 +172,13 @@ class ProtocoloTest {
 
     @Test
     fun leeElRendimiento() {
-        val linea = """{"tipo":"rendimiento","cpu":57.0,"ram_usada":9800,"ram_total":16000,"gpu":""" +
+        val linea = """{"tipo":"rendimiento","cpu":57.0,"cpu_nombre":"AMD Ryzen 5 5600X","ram_usada":9800,"ram_total":16000,"gpu":""" +
             """{"nombre":"NVIDIA GeForce RTX 5060","uso":94,"temperatura":65,"vram_usada":5200,""" +
             """"vram_total":8192,"potencia":120,"ventilador":45},"fps":{"app":"Juego","valor":133.0},""" +
             """"fps_estado":"midiendo","procesos":[{"nombre":"Juego","cpu":32.5,"ram":3400},{"nombre":"Chrome","cpu":4.0,"ram":2100}]}"""
         val r = (leerMensaje(linea) as DeLaPc.RendimientoNuevo).rendimiento
         assertEquals(57, r.cpu)
+        assertEquals("AMD Ryzen 5 5600X", r.cpuNombre)
         assertEquals(16000L, r.ramTotal)
         assertEquals(Gpu("NVIDIA GeForce RTX 5060", 94, 65, 5200, 8192, 120, 45), r.gpu)
         assertEquals(Fps("Juego", 133), r.fps)
@@ -186,6 +188,7 @@ class ProtocoloTest {
         val sinGpu = """{"tipo":"rendimiento","cpu":3.4,"ram_usada":1,"ram_total":2,"gpu":null,"fps":null,""" +
             """"fps_estado":"sin_permiso"}"""
         val s = (leerMensaje(sinGpu) as DeLaPc.RendimientoNuevo).rendimiento
+        assertNull(s.cpuNombre)
         assertNull(s.gpu)
         assertNull(s.fps)
         assertEquals("sin_permiso", s.fpsEstado)
@@ -309,5 +312,33 @@ class ProtocoloTest {
         assertEquals("medios", JSONObject(play.single()).getString("tipo"))
         assertEquals("Play / Pausa", textoPlay)
         assertEquals(true, Atajos.estadoTrasAccion(Atajos.SILENCIO, estadoDePrueba))
+    }
+
+    @Test
+    fun eligeLaIpv4DeLaMismaRedEnDescubrimiento() {
+        assertEquals(
+            listOf("192.168.0.15", "172.24.16.1"),
+            elegirDirecciones(
+                txtIp = "192.168.0.15",
+                direcciones = listOf("fe80::1%wlan0", "172.24.16.1", "169.254.1.2", "127.0.0.1", "192.168.0.15"),
+                locales = listOf("192.168.0.42"),
+            ),
+        )
+        assertEquals(
+            listOf("192.168.1.20", "172.28.160.1"),
+            elegirDirecciones(
+                txtIp = null,
+                direcciones = listOf("172.28.160.1", "192.168.1.20"),
+                locales = listOf("192.168.1.99"),
+            ),
+        )
+        assertEquals(
+            listOf("192.168.0.15"),
+            elegirDirecciones(
+                txtIp = "192.168.0.15",
+                direcciones = listOf("fe80::abcd"),
+                locales = listOf("192.168.0.42"),
+            ),
+        )
     }
 }

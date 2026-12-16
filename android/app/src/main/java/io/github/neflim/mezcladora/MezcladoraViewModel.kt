@@ -69,6 +69,8 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var pantallaEncendida by mutableStateOf(preferencias.getBoolean("pantalla_encendida", false))
         private set
+    var temaClaro by mutableStateOf(preferencias.getBoolean("tema_claro", false))
+        private set
     private var tokenActivo: String? = null
     var estado by mutableStateOf<Estado?>(null)
         private set
@@ -210,8 +212,10 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun alEncontrar(encontrada: Pc) {
-        if (encontrada !in encontradas) {
-            encontradas.removeAll { it.nombre == encontrada.nombre }
+        val indice = encontradas.indexOfFirst { it.nombre == encontrada.nombre }
+        if (indice >= 0) {
+            if (encontradas[indice] != encontrada) encontradas[indice] = encontrada
+        } else {
             encontradas.add(encontrada)
         }
         // La PC de siempre con otra IP (el router se la cambió): se usa la nueva.
@@ -256,6 +260,14 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
             destino.puerto,
             alRecibir = { mensaje -> principal.post { if (conexion === nueva) recibir(mensaje) } },
             alCerrar = { error -> principal.post { if (conexion === nueva) alCortarse(error) } },
+            alternativos = destino.alternativos,
+            alConectarHost = { hostActivo ->
+                principal.post {
+                    if (conexion === nueva && pc?.host != hostActivo) {
+                        pc = pc?.copy(host = hostActivo, alternativos = emptyList())
+                    }
+                }
+            },
         )
         conexion = nueva
         val token = tokenPara(destino)
@@ -514,6 +526,11 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     fun alternarPantallaEncendida() {
         pantallaEncendida = !pantallaEncendida
         preferencias.edit().putBoolean("pantalla_encendida", pantallaEncendida).apply()
+    }
+
+    fun alternarTemaClaro() {
+        temaClaro = !temaClaro
+        preferencias.edit().putBoolean("tema_claro", temaClaro).apply()
     }
 
     fun abrirRendimiento() {

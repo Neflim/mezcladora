@@ -2,6 +2,24 @@
 
 Qué cambió en cada versión de la Mezcladora. Lo más nuevo va arriba.
 
+## 0.5.2 (15/12/2026)
+
+Correcciones reales reportadas en uso diario y mejoras de rendimiento y apariencia.
+
+- **Modo claro / oscuro real y botón de pantalla fija separado (`Tema.kt`, `Mezcla.kt`, `Conectar.kt`, `MainActivity.kt`)**:
+  - Se implementó una paleta clara completa (con barras de estado y navegación adaptativas) que se alterna con el botón **Sol / Luna** en la cabecera (tanto al buscar PC como en la mezcladora) y se guarda entre reinicios.
+  - Se cambió el ícono de **mantener la pantalla encendida** (que antes usaba un sol y confundía) por un ícono de celular y, cuando está activo, ahora muestra «Pantalla fija» junto al estado de conexión.
+- **Nombre del procesador en Rendimiento (`pc/src/rendimiento/windows.rs`, `Rendimiento.kt`)**:
+  - La PC ahora informa el modelo exacto de la CPU (leído del registro de Windows con respaldo por CPUID, limpio de marcas `(R)`/`(TM)`) y se muestra en la tarjeta de CPU igual que la placa de video.
+- **Procesos como tabla tipo Administrador de tareas (`Rendimiento.kt`, `pc/src/rendimiento/procesos.rs`)**:
+  - Se reemplazaron las pestañas CPU/RAM por una tabla compacta con columnas alineadas **Aplicación | CPU | RAM** (con números tabulares y resaltado por consumo alto). Tocando el encabezado **CPU** o **RAM** se ordena al instante.
+- **Conexión directa al tocar la PC encontrada por Wi-Fi (`pc/src/anuncio.rs`, `Buscador.kt`, `Conexion.kt`)**:
+  - La PC ahora anuncia por mDNS únicamente su IPv4 real de la red local (más el atributo TXT `ip` y actualización automática si la IP cambia), evitando colar interfaces virtuales (WSL, Hyper-V, VirtualBox, VPN) o IPv6 donde el servidor no escucha.
+  - Android usa `ServiceInfoCallback` en API 34+, prioriza la IPv4 en la misma subred `/24` del celular y prueba direcciones alternativas automáticamente si la primera no responde.
+- **Volumen individual por app más confiable en Windows (`pc/src/audio/wasapi.rs`, `pc/src/audio/mod.rs`)**:
+  - Ahora controla sesiones en todas las salidas activas de Windows (no solo `eMultimedia`, cubriendo también `eCommunications`, auriculares con canal Chat, salidas virtuales como Sonar/VoiceMeeter y apps enrutadas por Windows 11).
+  - Respaldo por `GetSessionIdentifier` y `GetDisplayName` cuando `OpenProcess` es bloqueado (apps como Administrador, juegos con anti-cheat o Microsoft Store), agrupación por `GetGroupingParam`, medidor opcional para no descartar apps en drivers virtuales, puntero `GUID_NULL` válido para compatibilidad con APOs de terceros, reintento con recarga automática ante sesiones vencidas y prioridad de sesiones activas al calcular el volumen visible.
+
 ## 0.5.1 (15/12/2026)
 
 Todo integrado dentro de `mezcladora.exe`: chau scripts `.cmd` y `.ps1`.

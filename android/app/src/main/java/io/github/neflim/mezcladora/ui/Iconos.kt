@@ -119,8 +119,8 @@ object Iconos {
         "M20.414 20.414A2 2 0 0 1 19 21h-1a2 2 0 0 1-2-2v-3",
         "M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 2.636-6.364",
     )
-    val PantallaEncendida = icono(
-        "pantalla-encendida",
+    val Sol = icono(
+        "sol",
         "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8",
         "M12 2v2",
         "M12 20v2",
@@ -130,5 +130,14 @@ object Iconos {
         "M20 12h2",
         "M6.34 17.66l-1.41 1.41",
         "M19.07 4.93l-1.41 1.41",
+    )
+    val Luna = icono(
+        "luna",
+        "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z",
+    )
+    val PantallaEncendida = icono(
+        "pantalla-encendida",
+        "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z",
+        "M12 18h.01",
     )
 }
