@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
-// Trazos de Lucide (licencia ISC), como en Cuentas Claras.
+// Trazos propios del rediseño y de Lucide (licencia ISC), como en Cuentas Claras.
 private fun icono(nombre: String, vararg trazos: String): ImageVector {
     val vector = ImageVector.Builder(nombre, 24.dp, 24.dp, 24f, 24f)
     for (trazo in trazos) {
@@ -23,12 +23,30 @@ private fun icono(nombre: String, vararg trazos: String): ImageVector {
     return vector.build()
 }
 
-object Iconos {
-    private const val PARLANTE = "M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6" +
-        "a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"
+/** Un ícono relleno, sin trazo: pausa y siguiente. */
+private fun relleno(nombre: String, vararg formas: String): ImageVector {
+    val vector = ImageVector.Builder(nombre, 24.dp, 24.dp, 24f, 24f)
+    for (forma in formas) {
+        vector.addPath(pathData = PathParser().parsePathString(forma).toNodes(), fill = SolidColor(Color.Black))
+    }
+    return vector.build()
+}
 
-    val Sonido = icono("sonido", PARLANTE, "M16 9a5 5 0 0 1 0 6", "M19.364 18.364a9 9 0 0 0 0-12.728")
-    val Silencio = icono("silencio", PARLANTE, "M22 9l-6 6", "M16 9l6 6")
+object Iconos {
+    private const val PARLANTE = "M11 5 6 9H3v6h3l5 4z"
+
+    val Sonido = icono("sonido", PARLANTE, "M15.5 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11")
+    val Silencio = icono("silencio", PARLANTE, "m16 9.5 5 5m0-5-5 5")
+
+    // Los de la barra de abajo.
+    val Consola = icono("consola", "M5 4v16M12 4v16M19 4v16", "M3 15h4M10 8h4M17 12h4M3 14.4h4M10 7.4h4M17 11.4h4M3 15.6h4M10 8.6h4M17 12.6h4")
+    val Modos = icono("modos", "m12 3 9 5-9 5-9-5zM3.5 13 12 17.7 20.5 13")
+    val Mas = icono("mas", "M4 6h16M4 12h16M4 18h16")
+
+    val BorrarNumero = icono("borrar-numero", "M9 5h11v14H9l-6-7zM12 9.5l5 5m0-5-5 5")
+    val Aviso = icono("aviso", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0", "M12 7.5v5.5", "M12 16.5h.01")
+    val Compartir = icono("compartir", "M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7", "M16 7l-4-4-4 4", "M12 3v12")
+    val Apariencia = icono("apariencia", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0", "M12 3v18", "M12 8h7.500", "M12 12h9", "M12 16h7.500")
     val Monitor = icono(
         "monitor",
         "M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
@@ -49,31 +67,34 @@ object Iconos {
         "M22 21v-2a4 4 0 0 0-3-3.87",
         "M16 3.13a4 4 0 0 1 0 7.75",
     )
-    val Anterior = icono("anterior", "m15 18-6-6 6-6")
+    val Anterior = icono("anterior", "m15 5-7 7 7 7")
     val Siguiente = icono("siguiente", "m9 18 6-6-6-6")
     val Microfono = icono(
         "microfono",
-        "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z",
-        "M19 10v2a7 7 0 0 1-14 0v-2",
-        "M12 19v3",
+        "M12 2.5a3 3 0 0 0-3 3v5.5a3 3 0 0 0 6 0V5.5a3 3 0 0 0-3-3z",
+        "M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21.5",
     )
     val MicrofonoApagado = icono(
         "microfono-apagado",
-        "M2 2l20 20",
-        "M18.89 13.23A7.12 7.12 0 0 0 19 12v-2",
-        "M5 10v2a7 7 0 0 0 12 5",
-        "M15 9.34V5a3 3 0 0 0-5.68-1.33",
-        "M9 9v3a3 3 0 0 0 5.12 2.12",
-        "M12 19v3",
+        "M12 2.5a3 3 0 0 0-3 3v5.5a3 3 0 0 0 6 0V5.5a3 3 0 0 0-3-3z",
+        "M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21.5M3.5 3.5l17 17",
     )
-    val Reproducir = icono("reproducir", "M6 3l14 9-14 9z")
-    val Pausa = icono(
+    val Reproducir = relleno("reproducir", "M7 5.2v13.600a1 1 0 0 0 1.520.850l11-6.800a1 1 0 0 0 0-1.700l-11-6.800A1 1 0 0 0 7 5.200z")
+    val Pausa = relleno(
         "pausa",
-        "M7 4h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z",
-        "M15 4h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z",
+        "M7.2 5h1.6A1.2 1.2 0 0 1 10 6.200v11.600A1.2 1.2 0 0 1 8.800 19H7.2A1.2 1.2 0 0 1 6 17.800V6.2A1.2 1.2 0 0 1 7.2 5z",
+        "M15.2 5h1.6A1.2 1.2 0 0 1 18 6.200v11.600A1.2 1.2 0 0 1 16.800 19h-1.6A1.2 1.2 0 0 1 14 17.800V6.2A1.2 1.2 0 0 1 15.2 5z",
     )
-    val PistaAnterior = icono("pista-anterior", "M19 20L9 12l10-8z", "M5 19V5")
-    val PistaSiguiente = icono("pista-siguiente", "M5 4l10 8-10 8z", "M19 5v14")
+    val PistaAnterior = relleno(
+        "pista-anterior",
+        "M19 5.500v13a1 1 0 0 1-1.600.8L9 12.800a1 1 0 0 1 0-1.600l8.400-6.500A1 1 0 0 1 19 5.500z",
+        "M5.200 5h.6A1.200 1.200 0 0 1 7 6.200v11.600A1.200 1.200 0 0 1 5.800 19h-.6A1.200 1.200 0 0 1 4 17.800V6.200A1.200 1.200 0 0 1 5.200 5z",
+    )
+    val PistaSiguiente = relleno(
+        "pista-siguiente",
+        "M5 5.5v13a1 1 0 0 0 1.6.8l8.4-6.5a1 1 0 0 0 0-1.6L6.6 4.7A1 1 0 0 0 5 5.5z",
+        "M18.2 5h.6A1.2 1.2 0 0 1 20 6.200v11.600a1.200 1.200 0 0 1-1.200 1.200h-.6a1.200 1.200 0 0 1-1.200-1.200V6.200A1.200 1.200 0 0 1 18.200 5z",
+    )
     val Musica = icono(
         "musica",
         "M9 18V5l12-2v13",
@@ -109,15 +130,16 @@ object Iconos {
     )
     val Auriculares = icono(
         "auriculares",
-        "M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3",
+        "M4 14v-2a8 8 0 0 1 16 0v2",
+        "M4.8 14h.9a1.8 1.8 0 0 1 1.8 1.8v2.9a1.8 1.8 0 0 1-1.8 1.8h-.9a1.8 1.8 0 0 1-1.8-1.8v-2.9a1.8 1.8 0 0 1 1.8-1.8z",
+        "M18.3 14h.9a1.8 1.8 0 0 1 1.8 1.8v2.9a1.8 1.8 0 0 1-1.8 1.8h-.9a1.8 1.8 0 0 1-1.8-1.8v-2.9a1.8 1.8 0 0 1 1.8-1.8z",
     )
     val AuricularesApagados = icono(
         "auriculares-apagados",
-        "M2 2l20 20",
-        "M21 14h-1.343",
-        "M9.128 3.47A9 9 0 0 1 21 12v3.343",
-        "M20.414 20.414A2 2 0 0 1 19 21h-1a2 2 0 0 1-2-2v-3",
-        "M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 2.636-6.364",
+        "M4 14v-2a8 8 0 0 1 16 0v2",
+        "M4.8 14h.9a1.8 1.8 0 0 1 1.8 1.8v2.9a1.8 1.8 0 0 1-1.8 1.8h-.9a1.8 1.8 0 0 1-1.8-1.8v-2.9a1.8 1.8 0 0 1 1.8-1.8z",
+        "M18.3 14h.9a1.8 1.8 0 0 1 1.8 1.8v2.9a1.8 1.8 0 0 1-1.8 1.8h-.9a1.8 1.8 0 0 1-1.8-1.8v-2.9a1.8 1.8 0 0 1 1.8-1.8z",
+        "M3 3l18 18",
     )
     val Sol = icono(
         "sol",

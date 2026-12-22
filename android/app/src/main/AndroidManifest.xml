@@ -13,8 +13,10 @@
         android:supportsRtl="true"
         android:theme="@style/Tema">
 
+        <!-- configChanges: al girar el celu la pantalla se acomoda sola, sin cortar la conexión con la PC. -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density|fontScale|keyboard|keyboardHidden|navigation"
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">

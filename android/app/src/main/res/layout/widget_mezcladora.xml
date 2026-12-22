@@ -22,7 +22,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="Mezcladora"
-            android:textColor="#EDEDED"
+            android:textColor="#EAF4F4"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -33,57 +33,62 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="Volumen de la PC"
-            android:textColor="#8A8A8A"
-            android:textSize="12sp" />
+            android:textColor="#9DB5BB"
+            android:textSize="14sp" />
     </LinearLayout>
 
     <ImageView
         android:id="@+id/menos"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:layout_marginStart="4dp"
+        android:layout_width="42dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="3dp"
         android:background="@drawable/widget_boton"
         android:contentDescription="Bajar el volumen de la PC"
-        android:padding="10dp"
+        android:paddingHorizontal="9dp"
+        android:paddingVertical="13dp"
         android:src="@drawable/widget_menos" />
 
     <ImageView
         android:id="@+id/mas"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:layout_marginStart="4dp"
+        android:layout_width="42dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="3dp"
         android:background="@drawable/widget_boton"
         android:contentDescription="Subir el volumen de la PC"
-        android:padding="10dp"
+        android:paddingHorizontal="9dp"
+        android:paddingVertical="13dp"
         android:src="@drawable/widget_mas" />
 
     <ImageView
         android:id="@+id/silencio"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:layout_marginStart="4dp"
+        android:layout_width="42dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="3dp"
         android:background="@drawable/widget_boton"
         android:contentDescription="Silenciar la PC"
-        android:padding="10dp"
+        android:paddingHorizontal="9dp"
+        android:paddingVertical="13dp"
         android:src="@drawable/widget_silencio" />
 
     <ImageView
         android:id="@+id/microfono"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:layout_marginStart="4dp"
+        android:layout_width="42dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="3dp"
         android:background="@drawable/widget_boton"
         android:contentDescription="Apagar o prender el micrófono"
-        android:padding="10dp"
+        android:paddingHorizontal="9dp"
+        android:paddingVertical="13dp"
         android:src="@drawable/widget_microfono" />
 
     <ImageView
         android:id="@+id/medios"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:layout_marginStart="4dp"
+        android:layout_width="42dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="3dp"
         android:background="@drawable/widget_boton"
         android:contentDescription="Reproducir o pausar en la PC"
-        android:padding="10dp"
+        android:paddingHorizontal="9dp"
+        android:paddingVertical="13dp"
         android:src="@drawable/widget_medios" />
 </LinearLayout>

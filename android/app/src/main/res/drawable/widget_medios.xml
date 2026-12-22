@@ -2,10 +2,10 @@
 <!-- Trazos de Lucide (licencia ISC): Play / Pausa. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M4 5l10 7-10 7z" android:strokeColor="#EDEDED" android:strokeWidth="2"
+    <path android:pathData="M4 5l10 7-10 7z" android:strokeColor="#EAF4F4" android:strokeWidth="2"
         android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="M18 5v14" android:strokeColor="#EDEDED" android:strokeWidth="2"
+    <path android:pathData="M18 5v14" android:strokeColor="#EAF4F4" android:strokeWidth="2"
         android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="M21 5v14" android:strokeColor="#EDEDED" android:strokeWidth="2"
+    <path android:pathData="M21 5v14" android:strokeColor="#EAF4F4" android:strokeWidth="2"
         android:strokeLineCap="round" android:strokeLineJoin="round" />
 </vector>

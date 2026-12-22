@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- La versión de prueba se instala al lado de la de verdad: que se distingan. -->
+    <string name="app_name">Mezcladora prueba</string>
+    <string name="widget_nombre">Mezcladora prueba</string>
+    <string name="mosaico_silencio">Silenciar PC (prueba)</string>
+    <string name="mosaico_microfono">Micrófono PC (prueba)</string>
+</resources>

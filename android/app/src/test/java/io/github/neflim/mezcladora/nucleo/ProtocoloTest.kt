@@ -355,4 +355,44 @@ class ProtocoloTest {
         assertNull(leerActualizacionAndroid(json, "0.6.0"))
         assertNull(leerActualizacionAndroid("roto", "0.5.3"))
     }
+
+    @Test
+    fun detectaElJuegoYLoRecuerda() {
+        val apps = listOf(
+            App("chrome.exe", "Google Chrome", 1f, false),
+            App("rocketleague.exe", "Rocket League", 1f, false),
+        )
+        assertEquals("rocketleague.exe", detectarJuego(Fps("Rocket League", 144), apps, null))
+        // Un navegador con un video en pantalla completa también tiene FPS, pero no es un juego.
+        assertNull(detectarJuego(Fps("Google Chrome", 60), apps, null))
+        assertEquals("rocketleague.exe", detectarJuego(Fps("Google Chrome", 60), apps, "rocketleague.exe"))
+        assertEquals("rocketleague.exe", detectarJuego(null, apps, "rocketleague.exe"))
+        // Al cerrarlo se olvida.
+        assertNull(detectarJuego(null, apps.take(1), "rocketleague.exe"))
+    }
+
+    @Test
+    fun ordenaLasColumnas() {
+        val apps = listOf("chrome", "discord", "juego", "spotify").map { App(it, it, 1f, false) }
+        val orden = ordenarColumnas(apps, "juego", setOf("spotify"), setOf("discord")).map { it.id }
+        assertEquals(listOf("juego", "spotify", "chrome"), orden)
+        assertEquals(listOf("spotify", "chrome"), ordenarColumnas(apps, "juego", setOf("spotify"), setOf("discord", "juego")).map { it.id })
+    }
+
+    @Test
+    fun respetaLaAparienciaDeAntes() {
+        assertEquals(Apariencia.Clara, leerApariencia(null, true))
+        assertEquals(Apariencia.Oscura, leerApariencia(null, false))
+        assertEquals(Apariencia.Celular, leerApariencia(null, null))
+        assertEquals(Apariencia.Celular, leerApariencia("Celular", true))
+        assertEquals(Apariencia.Clara, leerApariencia("cualquiera", true))
+    }
+
+    @Test
+    fun acortaNombresLargos() {
+        assertEquals("Chrome", nombreCorto("Google Chrome"))
+        assertEquals("Edge", nombreCorto("Microsoft Edge"))
+        assertEquals("Google ", nombreCorto("Google "))
+        assertEquals("Rocket League", nombreCorto("Rocket League"))
+    }
 }

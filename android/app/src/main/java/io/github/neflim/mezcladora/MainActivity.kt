@@ -12,22 +12,24 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import io.github.neflim.mezcladora.ui.App
 import io.github.neflim.mezcladora.ui.Tema
+import io.github.neflim.mezcladora.ui.esOscura
 
 class MainActivity : ComponentActivity() {
     private val vm: MezcladoraViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val barras = SystemBarStyle.dark(Color.TRANSPARENT)
-        enableEdgeToEdge(statusBarStyle = barras, navigationBarStyle = barras)
+        enableEdgeToEdge()
         setContent {
-            LaunchedEffect(vm.temaClaro) {
-                val estilo = if (vm.temaClaro) {
-                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                } else {
+            val oscuro = vm.apariencia.esOscura()
+            // Los íconos de la barra de estado se tienen que leer sobre el fondo elegido.
+            LaunchedEffect(oscuro) {
+                val barras = if (oscuro) {
                     SystemBarStyle.dark(Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                 }
-                enableEdgeToEdge(statusBarStyle = estilo, navigationBarStyle = estilo)
+                enableEdgeToEdge(statusBarStyle = barras, navigationBarStyle = barras)
             }
             LaunchedEffect(vm.pantallaEncendida) {
                 if (vm.pantallaEncendida) {
@@ -36,7 +38,7 @@ class MainActivity : ComponentActivity() {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
             }
-            Tema(claro = vm.temaClaro) { App(vm) }
+            Tema(oscuro) { App(vm) }
         }
     }
 

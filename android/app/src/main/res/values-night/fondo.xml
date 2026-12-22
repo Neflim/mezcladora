@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Lo que se ve un instante mientras abre la app: el fondo de cada apariencia. -->
+    <color name="fondo_ventana">#0E1B22</color>
+</resources>

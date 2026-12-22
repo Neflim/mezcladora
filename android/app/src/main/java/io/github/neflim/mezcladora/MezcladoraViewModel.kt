@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import io.github.neflim.mezcladora.nucleo.ActualizacionDisponible
+import io.github.neflim.mezcladora.nucleo.Apariencia
 import io.github.neflim.mezcladora.nucleo.DeLaPc
 import io.github.neflim.mezcladora.nucleo.Escena
 import io.github.neflim.mezcladora.nucleo.Escenas
@@ -29,6 +30,8 @@ import io.github.neflim.mezcladora.nucleo.PcsGuardadas
 import io.github.neflim.mezcladora.nucleo.Rendimiento
 import io.github.neflim.mezcladora.nucleo.TokensPc
 import io.github.neflim.mezcladora.nucleo.consultarActualizacion
+import io.github.neflim.mezcladora.nucleo.detectarJuego
+import io.github.neflim.mezcladora.nucleo.leerApariencia
 import io.github.neflim.mezcladora.nucleo.leerDireccion
 import io.github.neflim.mezcladora.nucleo.versionCorta
 import io.github.neflim.mezcladora.red.Buscador
@@ -42,7 +45,17 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import kotlin.math.roundToInt
 
-enum class Pantalla { Buscar, Conectando, Codigo, Mezcla, Discord, Rendimiento }
+/** `adentro`: ya se está conectado a la PC. */
+enum class Pantalla(val adentro: Boolean = false) {
+    // Conectar, paso a paso.
+    Bajar, Buscar, NoAparece, Conectando, Codigo, SinNumero,
+
+    // Las de la barra de abajo.
+    Sonido(true), Discord(true), Modos(true), Mas(true),
+
+    // Las que se abren desde «Más» (y la música, también desde Sonido).
+    Musica(true), Rendimiento(true), Ordenar(true), Dispositivos(true),
+}
 
 class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     private val preferencias = app.getSharedPreferences("mezcladora", Context.MODE_PRIVATE)
@@ -60,6 +73,9 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
         ?: UUID.randomUUID().toString().also { preferencias.edit().putString("equipo", it).apply() }
     private val nombreCelu: String = nombreDelCelu(app)
 
+    /** De dónde se abrió la pantalla de adentro, para saber adónde vuelve. */
+    private var anterior by mutableStateOf(Pantalla.Sonido)
+
     var pantalla by mutableStateOf(Pantalla.Buscar)
         private set
 
@@ -72,7 +88,12 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var pantallaEncendida by mutableStateOf(preferencias.getBoolean("pantalla_encendida", false))
         private set
-    var temaClaro by mutableStateOf(preferencias.getBoolean("tema_claro", false))
+    var apariencia by mutableStateOf(
+        leerApariencia(
+            preferencias.getString("apariencia", null),
+            if (preferencias.contains("tema_claro")) preferencias.getBoolean("tema_claro", false) else null,
+        ),
+    )
         private set
     val versionActual: String = try {
         @Suppress("DEPRECATION")
@@ -122,14 +143,14 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     var rendimiento by mutableStateOf<Rendimiento?>(null)
         private set
 
+    /** El id de la app que es el juego: va al lado de «Toda la PC». */
+    var juego by mutableStateOf<String?>(null)
+        private set
+
     /** Apps que van arriba de todo y apps que no se muestran (por su id). */
     var favoritas by mutableStateOf(preferencias.getStringSet("favoritas", null)?.toSet() ?: emptySet())
         private set
     var ocultas by mutableStateOf(preferencias.getStringSet("ocultas", null)?.toSet() ?: emptySet())
-        private set
-
-    /** Modo para ordenar la lista y borrar escenas. */
-    var editando by mutableStateOf(false)
         private set
 
     var escenas by mutableStateOf(Escenas.leer(preferencias.getString("escenas", null)))
@@ -155,9 +176,7 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
 
     private var conexion: Conexion? = null
 
-    /** Ya dentro de la mezcladora (con cualquiera de sus pantallas). */
-    private val adentro get() = pantalla == Pantalla.Mezcla || pantalla == Pantalla.Discord ||
-        pantalla == Pantalla.Rendimiento
+    private val adentro get() = pantalla.adentro
     val manejaVolumen get() = adentro && estado?.general != null
     private var visible = false
     private var intentos = 0
@@ -165,6 +184,12 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     /** Mensajes de volumen por mandar, por clave: se juntan para no mandar uno por cada píxel que se mueve el dedo. */
     private val pendientes = mutableMapOf<String, String>()
     private val soltados = mutableMapOf<String, Int>()
+
+    init {
+        // La primera vez de todas se empieza por la PC. Quien ya la usó entra directo.
+        val nuncaConecto = pc == null && pcsGuardadas.isEmpty()
+        if (nuncaConecto && !preferencias.getBoolean("programa_listo", false)) pantalla = Pantalla.Bajar
+    }
 
     // ---- Ciclo de vida ----
 
@@ -176,7 +201,8 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
         }
         val guardada = pc
         if (guardada == null) {
-            buscar()
+            // Se queda en el paso donde estaba (por ejemplo, si salió a mandarse el link).
+            buscador.empezar()
         } else if (conexion == null) {
             intentos = 0
             conectar(guardada)
@@ -216,7 +242,7 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
         tapa = null
         tapaRecibida = null
         rendimiento = null
-        editando = false
+        juego = null
         nombreEscena = null
         escenaAplicada = null
         pendientes.clear()
@@ -230,6 +256,24 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
         limpiarEstadoSesion()
         pantalla = Pantalla.Buscar
         buscador.empezar()
+    }
+
+    /** El programa ya está en la PC: a buscarla. */
+    fun programaListo() {
+        preferencias.edit().putBoolean("programa_listo", true).apply()
+        aviso = null
+        pantalla = Pantalla.Buscar
+        buscador.empezar()
+    }
+
+    fun verComoBajar() {
+        aviso = null
+        pantalla = Pantalla.Bajar
+    }
+
+    fun noAparece() {
+        aviso = null
+        pantalla = Pantalla.NoAparece
     }
 
     private fun alEncontrar(encontrada: Pc) {
@@ -264,7 +308,7 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     fun conectarDireccion() {
         val leida = leerDireccion(direccion)
         if (leida == null) {
-            aviso = "Escribí la IP que muestra la PC, por ejemplo 192.168.0.10"
+            aviso = "Escribí los números que muestra la PC, con sus puntos. Por ejemplo: 192.168.0.10"
             return
         }
         val (host, puerto) = leida
@@ -313,9 +357,9 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
             is DeLaPc.CodigoIncorrecto -> {
                 codigo = ""
                 errorCodigo = if (mensaje.quedan == 1) {
-                    "Código incorrecto. Te queda 1 intento."
+                    "Ese número no es. Fijate bien en la PC: te queda 1 intento."
                 } else {
-                    "Código incorrecto. Te quedan ${mensaje.quedan} intentos."
+                    "Ese número no es. Te quedan ${mensaje.quedan} intentos."
                 }
             }
             is DeLaPc.Emparejado -> {
@@ -325,7 +369,8 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
             is DeLaPc.Rechazado -> irABuscar(mensaje.motivo)
             is DeLaPc.EstadoNuevo -> {
                 estado = mensaje.estado
-                if (!adentro) pantalla = Pantalla.Mezcla
+                if (!adentro) pantalla = Pantalla.Sonido
+                juego = detectarJuego(rendimiento?.fps, mensaje.estado.apps, juego)
                 reconectando = false
                 intentos = 0
                 aviso = null
@@ -358,7 +403,10 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
-            is DeLaPc.RendimientoNuevo -> rendimiento = mensaje.rendimiento
+            is DeLaPc.RendimientoNuevo -> {
+                rendimiento = mensaje.rendimiento
+                juego = detectarJuego(mensaje.rendimiento.fps, estado?.apps.orEmpty(), juego)
+            }
             is DeLaPc.Icono -> {
                 val actual = conexion
                 ejecutarTrabajo {
@@ -381,7 +429,7 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
         conexion = null
         if (!visible || error == null) return
         val destino = pc
-        if (destino == null || pantalla == Pantalla.Codigo) {
+        if (destino == null || pantalla == Pantalla.Codigo || pantalla == Pantalla.SinNumero) {
             irABuscar(error)
             return
         }
@@ -409,13 +457,72 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Emparejar ----
 
-    fun escribirCodigo(texto: String) {
-        codigo = texto.filter(Char::isDigit).take(4)
-        if (codigo.length == 4) {
-            errorCodigo = null
-            conexion?.enviar(Mensajes.codigo(codigo))
+    /** Una tecla del teclado de números. Con el cuarto número se manda solo. */
+    fun tecla(numero: Int) {
+        if (codigo.length >= 4) return
+        codigo += numero
+        errorCodigo = null
+        if (codigo.length == 4) conexion?.enviar(Mensajes.codigo(codigo))
+    }
+
+    fun borrarTecla() {
+        if (codigo.length < 4) codigo = codigo.dropLast(1)
+    }
+
+    fun noVeoNumero() {
+        if (pantalla == Pantalla.Codigo) pantalla = Pantalla.SinNumero
+    }
+
+    fun volverAlCodigo() {
+        if (pantalla == Pantalla.SinNumero) pantalla = Pantalla.Codigo
+    }
+
+    /** Empieza de nuevo con la misma PC, para que muestre otro número. */
+    fun pedirOtroNumero() {
+        val destino = pc ?: return buscar()
+        cerrarConexion()
+        pantalla = Pantalla.Conectando
+        // Un respiro para que la PC cierre el número anterior: muestra uno solo a la vez.
+        principal.postDelayed({ if (visible && conexion == null) conectarA(destino) }, 500)
+    }
+
+    // ---- Moverse por la app ----
+
+    fun ir(destino: Pantalla) {
+        if (!adentro || !destino.adentro) return
+        nombreEscena = null
+        anterior = if (destino == Pantalla.Musica && pantalla == Pantalla.Sonido) Pantalla.Sonido else Pantalla.Mas
+        pantalla = destino
+    }
+
+    /** Cuál de los cuatro lugares de la barra está marcado: lo que se abre desde uno sigue siendo ese. */
+    val lugar
+        get() = when (pantalla) {
+            Pantalla.Musica, Pantalla.Rendimiento, Pantalla.Ordenar, Pantalla.Dispositivos -> anterior
+            else -> pantalla
+        }
+
+    /** Un paso atrás. */
+    fun volver() {
+        when (pantalla) {
+            Pantalla.NoAparece -> {
+                aviso = null
+                pantalla = Pantalla.Buscar
+            }
+            Pantalla.Bajar -> if (preferencias.getBoolean("programa_listo", false)) pantalla = Pantalla.Buscar
+            Pantalla.Conectando, Pantalla.Codigo -> buscar()
+            Pantalla.SinNumero -> volverAlCodigo()
+            Pantalla.Musica, Pantalla.Rendimiento, Pantalla.Ordenar, Pantalla.Dispositivos -> pantalla = anterior
+            Pantalla.Modos -> if (nombreEscena != null) nombreEscena = null else pantalla = Pantalla.Sonido
+            Pantalla.Discord, Pantalla.Mas -> pantalla = Pantalla.Sonido
+            Pantalla.Buscar, Pantalla.Sonido -> Unit
         }
     }
+
+    /** Si «Atrás» hace algo adentro de la app o sale de ella. */
+    val puedeVolver
+        get() = pantalla != Pantalla.Buscar && pantalla != Pantalla.Sonido &&
+            (pantalla != Pantalla.Bajar || preferencias.getBoolean("programa_listo", false))
 
     // ---- Volumen ----
 
@@ -463,17 +570,6 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- Discord ----
-
-    fun abrirDiscord() {
-        if (discord != null) pantalla = Pantalla.Discord
-    }
-
-    /** De Discord o Rendimiento a la mezcladora. */
-    fun volver() {
-        if (pantalla == Pantalla.Discord || pantalla == Pantalla.Rendimiento) pantalla = Pantalla.Mezcla
-    }
-
-    fun cerrarDiscord() = volver()
 
     fun silenciarDiscord(id: String, silencio: Boolean) {
         conexion?.enviar(Mensajes.discordSilencio(id, silencio))
@@ -549,9 +645,12 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
         preferencias.edit().putBoolean("pantalla_encendida", pantallaEncendida).apply()
     }
 
-    fun alternarTemaClaro() {
-        temaClaro = !temaClaro
-        preferencias.edit().putBoolean("tema_claro", temaClaro).apply()
+    fun elegirApariencia(nueva: Apariencia) {
+        apariencia = nueva
+        val cambios = preferencias.edit().putString("apariencia", nueva.name)
+        // Se sigue guardando como antes, por si alguna vez se vuelve a una versión vieja.
+        if (nueva == Apariencia.Celular) cambios.remove("tema_claro") else cambios.putBoolean("tema_claro", nueva == Apariencia.Clara)
+        cambios.apply()
     }
 
     fun buscarActualizaciones() {
@@ -590,16 +689,7 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
         }, 4500)
     }
 
-    fun abrirRendimiento() {
-        if (adentro) pantalla = Pantalla.Rendimiento
-    }
-
     // ---- Ordenar la lista ----
-
-    fun alternarEdicion() {
-        editando = !editando
-        nombreEscena = null
-    }
 
     fun alternarFavorita(id: String) {
         favoritas = if (id in favoritas) favoritas - id else favoritas + id
@@ -611,7 +701,7 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
         preferencias.edit().putStringSet("ocultas", HashSet(ocultas)).apply()
     }
 
-    // ---- Escenas ----
+    // ---- Modos (guardados como «escenas», el nombre que tenían antes) ----
 
     fun empezarEscena() {
         nombreEscena = ""
@@ -711,7 +801,7 @@ class MezcladoraViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun recordarPc(p: Pc) {
         val nueva = PcGuardada(p.nombre, p.host, p.puerto)
-        val filtradas = pcsGuardadas.filterNot { it.nombre == p.nombre || it.host == p.host }
+        val filtradas = pcsGuardadas.filterNot { it.nombre == p.nombre || (it.host == p.host && it.puerto == p.puerto) }
         pcsGuardadas = (listOf(nueva) + filtradas).take(6)
         preferencias.edit().putString("pcs_guardadas", PcsGuardadas.escribir(pcsGuardadas)).apply()
     }
