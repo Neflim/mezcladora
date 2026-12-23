@@ -6,6 +6,7 @@ mod anuncio;
 mod audio;
 mod discord;
 mod emparejar;
+mod identidad;
 mod medios;
 mod protocolo;
 mod rendimiento;
@@ -21,13 +22,15 @@ mod discord_ui;
 mod permisos;
 #[cfg(any(windows, chequeo_windows))]
 mod sistema;
+#[cfg(any(windows, chequeo_windows))]
+mod ventanas;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
 use crate::emparejar::Emparejados;
 use crate::protocolo::{Estado, Niveles, PUERTO};
@@ -46,6 +49,11 @@ fn arrancar() -> anyhow::Result<()> {
         std::process::exit(codigo);
     }
 
+    #[cfg(all(feature = "prueba", any(windows, chequeo_windows)))]
+    if ventanas::mostrar_para_probar() {
+        return Ok(());
+    }
+
     let recien_actualizada = std::env::args().any(|a| a == "--actualizada");
 
     #[cfg(any(windows, chequeo_windows))]
@@ -62,9 +70,22 @@ fn arrancar() -> anyhow::Result<()> {
 
     let carpeta = dirs::data_dir()
         .context("No se encontró la carpeta de datos")?
-        .join("mezcladora");
+        .join(identidad::CARPETA);
     std::fs::create_dir_all(&carpeta).context("No se pudo crear la carpeta de datos")?;
     let pc = anuncio::nombre_pc();
+
+    // Al abrir el puerto Windows pregunta por el Firewall: se avisa antes, solo en una PC nueva.
+    #[cfg(any(windows, chequeo_windows))]
+    let primera_vez = config::es_la_primera_vez(&carpeta);
+    #[cfg(any(windows, chequeo_windows))]
+    if primera_vez {
+        ventanas::avisar_del_firewall();
+        let vista = config::Config {
+            bienvenida: true,
+            ..config::cargar(&carpeta)
+        };
+        let _ = config::guardar(&carpeta, &vista);
+    }
 
     let escucha = abrir_puerto(recien_actualizada)?;
     escucha.set_nonblocking(true)?;
@@ -137,6 +158,7 @@ fn arrancar() -> anyhow::Result<()> {
 
     let emparejados = Arc::new(Mutex::new(Emparejados::cargar(&carpeta)));
     let (revocar_tx, revocar_rx) = watch::channel(0u64);
+    let cancelar = Arc::new(Notify::new());
     let servidor = Arc::new(Servidor {
         pc: pc.clone(),
         estado: estado_rx,
@@ -153,8 +175,9 @@ fn arrancar() -> anyhow::Result<()> {
         clientes,
         emparejados: emparejados.clone(),
         revocar: revocar_rx,
-        avisos: crear_avisos(),
+        avisos: crear_avisos(&carpeta, cancelar.clone()),
         emparejando: AtomicBool::new(false),
+        cancelar,
     });
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -175,7 +198,12 @@ fn arrancar() -> anyhow::Result<()> {
             // Se reescribe siempre por si el .exe cambió de lugar.
             sistema::iniciar_con_windows(true);
         }
-        actualizar::iniciar_chequeo_en_segundo_plano();
+        if !identidad::ES_PRUEBA {
+            actualizar::iniciar_chequeo_en_segundo_plano();
+        }
+        if primera_vez {
+            ventanas::seguir_en_el_celu();
+        }
         if recien_actualizada {
             std::thread::spawn(|| {
                 sistema::mensaje(&format!(
@@ -219,12 +247,15 @@ fn crear_backend() -> anyhow::Result<Box<dyn audio::Backend>> {
 }
 
 #[cfg(any(windows, chequeo_windows))]
-fn crear_avisos() -> Box<dyn servidor::Avisos> {
-    Box::new(sistema::AvisosWindows)
+fn crear_avisos(carpeta: &std::path::Path, cancelar: Arc<Notify>) -> Box<dyn servidor::Avisos> {
+    Box::new(ventanas::AvisosWindows {
+        carpeta: carpeta.to_path_buf(),
+        cancelar,
+    })
 }
 
 #[cfg(not(any(windows, chequeo_windows)))]
-fn crear_avisos() -> Box<dyn servidor::Avisos> {
+fn crear_avisos(_carpeta: &std::path::Path, _cancelar: Arc<Notify>) -> Box<dyn servidor::Avisos> {
     struct Consola;
     impl servidor::Avisos for Consola {
         fn mostrar_codigo(&self, codigo: &str, celu: &str) {

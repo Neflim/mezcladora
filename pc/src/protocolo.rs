@@ -12,8 +12,7 @@ use crate::discord::EstadoDiscord;
 use crate::medios::InfoMedios;
 use crate::rendimiento::Rendimiento;
 
-/// Puerto TCP donde escucha la PC.
-pub const PUERTO: u16 = 47800;
+pub use crate::identidad::PUERTO;
 
 /// El `id` que usa el celu para el volumen general de la PC.
 pub const ID_GENERAL: &str = "general";

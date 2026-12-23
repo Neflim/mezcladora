@@ -30,6 +30,7 @@ use crate::config;
 use crate::discord::{ComandoDiscord, cuenta};
 use crate::discord_ui;
 use crate::emparejar::Emparejados;
+use crate::identidad;
 use crate::permisos;
 use crate::sistema;
 
@@ -131,7 +132,7 @@ fn obtener_icono() -> HICON {
 }
 
 fn poner_tip(datos: &mut NOTIFYICONDATAW, ip: &str) {
-    let texto: Vec<u16> = format!("Mezcladora · {ip}").encode_utf16().collect();
+    let texto: Vec<u16> = format!("{} · {}", identidad::NOMBRE, identidad::direccion(ip)).encode_utf16().collect();
     let largo = texto.len().min(datos.szTip.len() - 1);
     datos.szTip[..largo].copy_from_slice(&texto[..largo]);
 }
@@ -240,8 +241,10 @@ fn mostrar_menu(ventana: HWND) {
         let Ok(menu) = CreatePopupMenu() else { return };
         let marcado = |si: bool| -> MENU_ITEM_FLAGS { if si { MF_CHECKED } else { MF_UNCHECKED } };
         let titulo = HSTRING::from(format!(
-            "Mezcladora v{} · {ip}",
-            actualizar::VERSION_ACTUAL
+            "{} v{} · {}",
+            identidad::NOMBRE,
+            actualizar::VERSION_ACTUAL,
+            identidad::direccion(&ip)
         ));
         let olvidar = HSTRING::from(format!("Olvidar los celus emparejados ({emparejados})"));
         let texto_actualizar = match actualizar::disponible_en_cache() {
@@ -310,6 +313,7 @@ fn mostrar_menu(ventana: HWND) {
             MENU_INICIO => {
                 let nuevo = config::Config {
                     iniciar_con_windows: !inicio,
+                    ..config::cargar(&datos.carpeta)
                 };
                 if sistema::iniciar_con_windows(nuevo.iniciar_con_windows) {
                     let _ = config::guardar(&datos.carpeta, &nuevo);
@@ -324,7 +328,11 @@ fn mostrar_menu(ventana: HWND) {
                 discord_ui::abrir(datos.carpeta.clone(), datos.comandos_discord.clone());
             }
             MENU_ACTUALIZAR => {
-                actualizar::buscar_interactivo(ventana, WM_ACTUALIZAR_REINICIAR);
+                if identidad::ES_PRUEBA {
+                    sistema::mensaje("Esta es una versión de prueba: no se actualiza sola.");
+                } else {
+                    actualizar::buscar_interactivo(ventana, WM_ACTUALIZAR_REINICIAR);
+                }
             }
             MENU_OLVIDAR => {
                 let pregunta = HSTRING::from(format!(

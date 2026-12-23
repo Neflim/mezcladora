@@ -99,6 +99,13 @@ pub fn nombre_pc() -> String {
         .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
         .map(|n| n.trim().to_string())
         .filter(|n| !n.is_empty())
+        .map(|n| {
+            if crate::identidad::ES_PRUEBA {
+                format!("{n} (prueba)")
+            } else {
+                n
+            }
+        })
         .unwrap_or_else(|| "PC".to_string())
 }
 

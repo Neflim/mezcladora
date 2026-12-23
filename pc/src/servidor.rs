@@ -10,7 +10,7 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{Semaphore, watch};
+use tokio::sync::{Notify, Semaphore, watch};
 use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::audio::{Cambio, Comando};
@@ -24,6 +24,8 @@ use crate::rendimiento::Rendimiento;
 pub trait Avisos: Send + Sync {
     fn mostrar_codigo(&self, codigo: &str, celu: &str);
     fn cerrar_codigo(&self);
+    /// El celu escribió bien el código: ya está todo listo.
+    fn emparejado(&self, _celu: &str) {}
 }
 
 pub struct Servidor {
@@ -45,6 +47,8 @@ pub struct Servidor {
     pub avisos: Box<dyn Avisos>,
     /// Solo un celu a la vez puede estar emparejándose.
     pub emparejando: AtomicBool,
+    /// Avisa cuando en la PC tocan «No fui yo» mientras se muestra el código.
+    pub cancelar: Arc<Notify>,
 }
 
 const LARGO_MAXIMO: u64 = 16 * 1024;
@@ -164,7 +168,15 @@ async fn emparejar(
     let vence = Instant::now() + DURACION_CODIGO;
     let mut errores = 0;
     loop {
-        let linea = match timeout_at(vence, leer_linea(lector)).await {
+        let leido = tokio::select! {
+            leido = timeout_at(vence, leer_linea(lector)) => leido,
+            _ = s.cancelar.notified() => {
+                let motivo = "En la PC cancelaron la conexión.";
+                enviar(escritura, DeLaPc::Rechazado { motivo }).await;
+                return false;
+            }
+        };
+        let linea = match leido {
             Ok(Some(linea)) => linea,
             Ok(None) => return false,
             Err(_) => {
@@ -184,7 +196,10 @@ async fn emparejar(
                 .unwrap_or_else(|e| e.into_inner())
                 .agregar(equipo, nombre);
             return match guardado {
-                Ok(token) => enviar(escritura, DeLaPc::Emparejado { token: &token }).await,
+                Ok(token) => {
+                    s.avisos.emparejado(nombre);
+                    enviar(escritura, DeLaPc::Emparejado { token: &token }).await
+                }
                 Err(_) => {
                     let motivo = "La PC no pudo guardar el emparejamiento.";
                     enviar(escritura, DeLaPc::Rechazado { motivo }).await;
@@ -472,6 +487,7 @@ mod pruebas {
             revocar: revocar_rx,
             avisos: Box::new(AvisosRef(avisos.clone())),
             emparejando: AtomicBool::new(false),
+            cancelar: Arc::new(Notify::new()),
         });
 
         let escucha = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -541,6 +557,27 @@ mod pruebas {
             }
         }
         assert!(expulsado, "un Olvidar durante la sesión activa debe expulsar al celu");
+
+        // «No fui yo» en la PC: el celu que espera el código queda afuera, con una explicación.
+        let mut otro = BufReader::new(TcpStream::connect(addr).await.unwrap());
+        otro.get_mut()
+            .write_all(b"{\"tipo\":\"hola\",\"equipo\":\"celu-2\",\"nombre\":\"Intruso\",\"token\":null}\n")
+            .await
+            .unwrap();
+        linea.clear();
+        otro.read_line(&mut linea).await.unwrap();
+        assert!(linea.contains("\"pedir_codigo\""), "esperaba pedir_codigo: {linea}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        servidor.cancelar.notify_waiters();
+        linea.clear();
+        timeout(Duration::from_secs(2), otro.read_line(&mut linea))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(linea.contains("\"rechazado\""), "esperaba rechazado: {linea}");
+        // Y no queda pendiente para el próximo que se quiera emparejar.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!servidor.emparejando.load(Ordering::SeqCst));
 
         tarea.abort();
         let _ = std::fs::remove_dir_all(&carpeta);

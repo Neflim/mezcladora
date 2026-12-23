@@ -1,8 +1,12 @@
 [package]
 name = "mezcladora"
-version = "0.5.4"
+version = "0.6.0"
 edition = "2024"
 description = "Controlá desde el celu el volumen de cada app de la PC"
+
+[features]
+# La versión de prueba corre al lado de la de verdad, sin tocarle nada (ver src/identidad.rs).
+prueba = []
 
 [dependencies]
 anyhow = "1.0"
@@ -26,7 +30,9 @@ windows = { version = "0.101", features = [
     "Storage_Streams",
     "Win32_Devices_FunctionDiscovery",
     "Win32_Foundation",
+    "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
+    "Win32_Graphics_GdiPlus",
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",
     "Win32_Storage_FileSystem",
@@ -44,6 +50,9 @@ windows = { version = "0.101", features = [
     "Win32_System_Registry",
     "Win32_System_Variant",
     "Win32_System_WinRT",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",

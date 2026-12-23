@@ -17,7 +17,7 @@ use windows::Win32::System::Diagnostics::Etw::{
 };
 use windows::Win32::System::Performance::QueryPerformanceFrequency;
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
-use windows::core::{GUID, PCWSTR, PWSTR, w};
+use windows::core::{GUID, HSTRING, PCWSTR, PWSTR};
 
 use super::{EstadoFps, Fps};
 use crate::audio::wasapi::nombre_de_proceso;
@@ -26,7 +26,6 @@ use crate::audio::wasapi::nombre_de_proceso;
 const DXGI: GUID = GUID::from_u128(0xca11c036_0102_4a2d_a6ad_f03cfed5d3c9);
 /// Present_Start y PresentMultiplaneOverlay_Start.
 const EVENTOS_PRESENT: [u16; 2] = [42, 55];
-const SESION: PCWSTR = w!("MezcladoraFPS");
 
 /// Por proceso, desde la última lectura: cuántos cuadros y la hora (QPC) del primero y del último.
 static CUADROS: Mutex<Option<HashMap<u32, Cuenta>>> = Mutex::new(None);
@@ -191,17 +190,19 @@ fn propiedades(buffer: &mut [u64]) -> *mut EVENT_TRACE_PROPERTIES {
 /// Abre la sesión de rastreo y se queda leyendo eventos. Solo vuelve si algo falla.
 fn escuchar() -> Result<(), WIN32_ERROR> {
     let mut buffer = vec![0u64; (std::mem::size_of::<EVENT_TRACE_PROPERTIES>() + 512) / 8];
+    let nombre = HSTRING::from(crate::identidad::SESION_FPS);
+    let nombre = PCWSTR(nombre.as_ptr());
     unsafe {
         // Si quedó abierta de una vez anterior (por ejemplo, si la Mezcladora se cerró de golpe), se cierra.
         let _ = ControlTraceW(
             CONTROLTRACE_HANDLE::default(),
-            SESION,
+            nombre,
             propiedades(&mut buffer),
             EVENT_TRACE_CONTROL_STOP,
         );
 
         let mut sesion = CONTROLTRACE_HANDLE::default();
-        let error = StartTraceW(&mut sesion, SESION, propiedades(&mut buffer));
+        let error = StartTraceW(&mut sesion, nombre, propiedades(&mut buffer));
         if error != ERROR_SUCCESS {
             return Err(error);
         }
@@ -226,7 +227,7 @@ fn escuchar() -> Result<(), WIN32_ERROR> {
         }
 
         let mut archivo = EVENT_TRACE_LOGFILEW {
-            LoggerName: PWSTR(SESION.as_ptr() as *mut u16),
+            LoggerName: PWSTR(nombre.as_ptr() as *mut u16),
             ..Default::default()
         };
         archivo.Anonymous1.ProcessTraceMode =
