@@ -2,7 +2,7 @@
 
 Qué cambió en cada versión de la Mezcladora. Lo más nuevo va arriba.
 
-## 0.6.0 (sin publicar)
+## 0.6.0 (22/12/2026)
 
 Rediseño completo: la Mezcladora ahora es una consola.
 
