@@ -2,6 +2,28 @@
 
 Qué cambió en cada versión de la Mezcladora. Lo más nuevo va arriba.
 
+## 0.6.0 (sin publicar)
+
+Rediseño completo: la Mezcladora ahora es una consola.
+
+- **Sonido**: una columna por cada cosa que suena, y la columna entera es el deslizador. Tocarla no pega saltos: el
+  volumen cambia según cuánto se mueve el dedo. Correr la lista de costado y mover un volumen no se confunden. Primero va
+  «Toda la PC», después el juego que tengas abierto (lo detecta por los FPS), las favoritas y el resto.
+- **Micrófono** en un botón grande, fijo en Sonido y en Discord.
+- **Discord** con una columna por persona, de 0 a 200, y una raya en 100.
+- Las escenas ahora se llaman **Modos**. Las que ya estaban guardadas siguen ahí.
+- **Más** junta rendimiento, ordenar la lista, micrófonos y parlantes, pantalla siempre prendida, apariencia, cambiar de PC
+  y actualizaciones.
+- **Apariencia** como el celular, clara u oscura. Si ya habías elegido una, se respeta.
+- **Conectar, paso a paso**, con un teclado de números propio y ayuda para cuando la PC no aparece o no se ve el número.
+- Girar el celu ya no corta la conexión con la PC.
+- **En la PC**: aviso antes del cartel del Firewall (solo en PCs nuevas), el número en grande y «Listo». Si el celu que
+  aparece no es tuyo, «No fui yo» lo deja afuera.
+- El rosa quiere decir siempre «en silencio». Errores, borrar y temperatura alta ya no usan ese color.
+- Funciona con la versión anterior del otro lado: el protocolo no cambió.
+- Versiones de prueba de las dos partes, que se instalan al lado de las de verdad.
+- La publicación ya no espera al emulador, salvo que el commit diga `[completa]`.
+
 ## 0.5.4 (16/12/2026)
 
 Correcciones críticas de emparejamiento y audio en Windows 11.

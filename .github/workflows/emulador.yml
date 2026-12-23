@@ -1,0 +1,87 @@
+name: Emulador
+
+# Usa la app como una persona, en un celular virtual, con el APK ya compilado y conectada al
+# programa de la PC. Normalmente corre después de publicar: si falla, GitHub avisa por mail y se
+# arregla en la versión siguiente. Con «[completa]» lo llama release.yml y frena la publicación.
+on:
+  workflow_run:
+    workflows: ["Compilar y publicar"]
+    types: [completed]
+    branches: [main]
+  workflow_call:
+    inputs:
+      compilacion:
+        type: string
+        required: false
+  workflow_dispatch:
+    inputs:
+      compilacion:
+        description: Número (id) de la corrida de «Compilar y publicar» que tiene el APK
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  emulador:
+    name: Probar la app con la PC
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      !contains(github.event.workflow_run.head_commit.message, '[completa]'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: pc
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: apk
+          run-id: ${{ inputs.compilacion || github.event.workflow_run.id || github.run_id }}
+          github-token: ${{ github.token }}
+
+      # En Linux el programa usa audio de mentira (Discord, Chrome, Spotify) y
+      # escribe el código de emparejamiento en el log. Discord también es de mentira
+      # (pc/pruebas/discord_falso.py): un canal «General» con Anita y beto.
+      - name: Arrancar la PC de prueba
+        run: |
+          cd pc && cargo build --locked
+          export XDG_DATA_HOME="$RUNNER_TEMP/datos" XDG_RUNTIME_DIR="$RUNNER_TEMP/discord"
+          mkdir -p "$XDG_DATA_HOME/mezcladora" "$XDG_RUNTIME_DIR"
+          echo '{"client_id":"123","client_secret":"secreto","api":"http://127.0.0.1:47900"}' > "$XDG_DATA_HOME/mezcladora/discord.json"
+          nohup python3 -u pruebas/discord_falso.py "$XDG_RUNTIME_DIR" > "$RUNNER_TEMP/discord.log" 2>&1 &
+          sleep 1
+          nohup ./target/debug/mezcladora > "$RUNNER_TEMP/pc.log" 2>&1 &
+          sleep 2 && cat "$RUNNER_TEMP/pc.log" "$RUNNER_TEMP/discord.log"
+
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: python3 android/pruebas/emulador.py apk/mezcladora.apk capturas "$RUNNER_TEMP/pc.log"
+
+      - if: always()
+        run: cat "$RUNNER_TEMP/pc.log" "$RUNNER_TEMP/discord.log"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas
+          path: capturas
+          overwrite: true
