@@ -91,7 +91,7 @@ def a_la_vista(id_):
     alto = int(re.findall(r"(\d+)x(\d+)", shell("wm size"))[-1][1])
     for _ in range(10):
         for n in nodos():
-            if n.get("resource-id") == id_ and 150 < centro_y(n) < alto - 250:
+            if n.get("resource-id") == id_ and 150 < centro_y(n) < alto - 330:
                 return n
         shell(f"input swipe 540 {alto * 2 // 3} 540 {alto // 3} 400")
         time.sleep(1)
@@ -245,7 +245,7 @@ exigir(buscar("gpu"), "la placa de video")
 exigir(a_la_vista("cpu"), "la tarjeta de CPU")
 exigir(buscar_texto("AMD Ryzen 5 5600X (de prueba)"), "el nombre de la CPU")
 tocar(exigir(a_la_vista("procesos-ram"), "la columna RAM de la tabla de procesos"))
-exigir(buscar("proceso-0"), "el primer proceso en la tabla")
+exigir(a_la_vista("proceso-0"), "el primer proceso en la tabla")
 captura("10-rendimiento")
 shell("input keyevent 4")  # Atrás
 
